@@ -26,6 +26,7 @@ Shell de desktop (barra, launcher, notificações, OSD, lock, captura, overview�
 - App aberto pela shell: `Quickshell.execDetached(Config.app(cmd))` (uwsm-app). No cgroup do serviço ele morre a cada restart da shell.
 - `Behavior` com spring leva `enabled: !Theme.reduceMotion`.
 - Hover, foco e clique: `StateLayer`. Nunca trocar a cor do fundo.
+- Popup de instancia unica liga `wantScreen` (nao `screen`): ao abrir ele fica preso no monitor e convive com o painel aberto no outro monitor (`components/Popups`). O focus grab nao fecha quando o foco vai para outro monitor.
 - Sem polling: sinal do serviço do Quickshell, depois stream de eventos que já existe, depois `FileView` com `watchChanges`, depois push do comando que mudou o estado. `Timer` de consulta só com o menu aberto.
 
 ## Rodar e testar
@@ -33,6 +34,7 @@ Shell de desktop (barra, launcher, notificações, OSD, lock, captura, overview�
 - O watcher está desligado (`QS_DISABLE_FILE_WATCHER` no unit): depois de editar, `systemctl --user restart quickshell` (no eco, `eco restart shell`, que recusa com a tela travada).
 - Avisos: `journalctl --user -u quickshell`. Crash: `coredumpctl info <pid>` e `~/.cache/quickshell/crashes/*/report.txt` (stack e o fim do log da instância que caiu).
 - `tests/run` antes de commitar: a busca do launcher (Node), o `frecency.sh` e a compilação de todo QML (pega import quebrado, tipo e propriedade inexistentes; precisa da sessão Wayland).
+- `tests/idle-spawn.sh [s]` (fora do `tests/run`, reinicia a shell duas vezes): lista todo processo que a shell cria parada, com o argv. O esperado é 0; rode depois de mexer em serviço ou `Process`.
 - Instância de teste: copie a pasta e rode `quickshell -p <copia>/<arquivo>.qml` (IPC e estado próprios). Num `PopupBase` de teste, `interactive: false` não toma o teclado do usuário, e `Theme.reduceMotion = true` evita depender das molas.
 - Lógica sem QML (ranking, parsing, agrupamento) vai para um `.js` que termina com `if (typeof module !== "undefined") module.exports = {...}`, e ganha teste em `tests/` (ver `overlays/LauncherSearch.js`).
 - Teste só se pegar uma regressão: diga qual no comentário e confira que ele falha sem a mudança.

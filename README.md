@@ -17,7 +17,10 @@ components/      blocos reutilizaveis
   EdgeTab.qml      aba colada no filete direito (orelhas concavas); fundo de toasts e centro
   NotifCard.qml    cartao de uma notificacao (toast e lista do centro)
   TipArea / TipWindow   tooltip
+  Popups.qml       registro dos popups: varios abertos, um por monitor (abrir fecha so os do mesmo monitor)
+  Chip / OptionRow linha de opcoes em chips (paineis de monitores e wallpaper)
   PopupBase.qml    base de todo popup (menus, launcher, OSD, centro); `floating` = camada p/ paineis extras;
+                   `wantScreen` = monitor onde abre (fica preso nele ate fechar); teclado com o do monitor focado;
                    `fromRight` = aba no filete direito
   MenuRow.qml      linha de menu
   Slider.qml       slider proprio (sem QtQuick.Controls); SpringPanel / SpringPill (springs do tokens.json)
@@ -31,7 +34,7 @@ services/        estado compartilhado (singletons)
   LockKeys (Caps/Num/Fn Lock), Wallpapers (seletor)
   NotifItem / NotifGroup = uma notificacao / um grupo por app (criados pelo Notifs)
 bar/             widgets da barra (Bar.qml compoe os outros)
-menus/           NetMenu, PowerMenu, AudioMenu (mixer; VolumeRow), BtMenu,
+menus/           NetMenu, PowerMenu, AudioMenu (mixer; VolumeRow), BtMenu, DisplayMenu,
                  TrayMenu (cascata: TrayMenuList, TrayFlyout + Genie, TrayEntryRow),
                  NotifCenter (NotifStatusBar = atalhos, NotifQuickTile, NotifGroupView, NotifMedia)
 overlays/        Launcher, Osd, NotifToasts, Lock (tela de bloqueio), PolkitDialog (agente polkit),
@@ -165,15 +168,25 @@ Vazio = so o numero; special = o glifo. Ativo: mauve e mais largo (spring).
 
 ## Wallpaper
 
-`Super+Shift+W` abre o seletor (`overlays/WallpaperPicker.qml`): grade com as
+`SUPER+CTRL+W` abre o seletor (`overlays/WallpaperPicker.qml`): grade com as
 imagens e videos (selo ▶) de `Config.wallpaperDir`, busca pelo nome, setas
-navegam, Enter/clique aplica e fecha. O atual fica marcado e ja vem selecionado.
+navegam, Enter/clique aplica e fecha. O que esta na tela escolhida fica marcado e
+ja vem selecionado. A direita, as opcoes (guardadas no `ShellState`):
+
+- **Tela**: todas ou uma so. Imagem: `awww img -o <tela>`. Video: um por vez, nas
+  telas escolhidas; imagem numa tela que tinha video deixa o video so nas outras.
+- **Ajuste** (imagens): preencher (corta), caber (borda na cor `surface` do tema) ou
+  original (`--resize crop|fit|no`).
+- **Transicao** e **duracao** do awww (circulo, fade, onda, varrer, aleatoria, nenhuma).
+- **Trocar sozinho** a cada 5/15/30/60 min: imagem aleatoria (diferente da atual) em
+  cada tela; parada enquanto toca video. "Aleatorio agora" faz o mesmo na hora. Com o
+  tema Wallpaper ativo, cada troca regenera as cores.
 Miniaturas 320x180 em `~/.cache/quickshell/wallthumbs`, geradas 1x por
 arquivo+mtime (`scripts/wall-thumbs.sh`: um `stat` p/ a pasta toda; video = um
 quadro de 1s pelo `ffmpeg`).
 
-- **Imagem**: `Config.wallpaperApply` (`awww img`, transicao `center`); o
-  `awww-daemon` (servico) restaura a ultima no boot.
+- **Imagem**: `Config.wallpaperApply` (`awww img`) mais as opcoes acima; o
+  `awww-daemon` (servico) restaura a ultima de cada tela no boot.
 - **Video**: `Config.wallpaperVideoPlayer` (`mpvpaper` ou `gslapper`) via
   `scripts/wall-video.sh` (loop, sem audio, cobrindo a tela; um player por tela,
   na camada `bottom`, acima do awww) dentro da unidade transiente `qs-wallvideo`
@@ -185,11 +198,11 @@ quadro de 1s pelo `ffmpeg`).
   - CPU medida (1366x768, 60 fps): mpvpaper com VA-API (`hwdec=auto-safe`) ~25% de
     1 nucleo; gslapper ~73%, mesmo com o `gst-plugin-va` (decodifica na GPU mas
     copia cada quadro p/ a CPU e converte la: o caminho sem copia e so NVIDIA).
-  - **Pausa na bateria**: atalho "Pausar video" no centro (so aparece com video;
-    aceso = pausa na bateria, guardado no `ShellState`). Pausa no quadro atual pelo
+  - **Pausa na bateria**: "Pausar na bateria" nas opcoes do seletor (so aparece com
+    video; ligado = pausa na bateria, guardado no `ShellState`). Pausa no quadro atual pelo
     socket de controle de cada player (`wall-video.sh pause|resume`, via `socat`) e
     retoma na tomada; pausado gasta ~0,3% de CPU.
-  - **Som**: atalho "Som do video" no centro (so com video; desligado por padrao,
+  - **Som**: "Som do video" nas opcoes do seletor (so com video; desligado por padrao,
     guardado no `ShellState`). Toca so no player da 1a tela (sem som duplicado com
     2 monitores). mpvpaper troca ao vivo (trilha `aid` pelo socket,
     `wall-video.sh audio on|off`); gslapper nao tem comando de audio, entao o
@@ -197,7 +210,8 @@ quadro de 1s pelo `ffmpeg`).
 
 ## Launcher
 
-Modo pelo 1o caractere da busca (o IPC ja abre com ele):
+Modo pelo 1o caractere da busca (o IPC ja abre com ele) ou pelos botoes acima da
+busca; Tab/Shift+Tab andam por eles e mantem o que foi digitado:
 
 | prefixo | modo | Enter |
 |---|---|---|
@@ -289,7 +303,7 @@ ambos colados no filete direito da moldura:
 Sino: clique esquerdo abre o centro, direito liga o Nao perturbe.
 
 **Bateria baixa** (`services/Battery.qml`): na bateria, um aviso por limite de
-`Config.batteryWarn` (20/10/5%) ao descer; <= 10% e critica (fura o Nao perturbe
+`Config.batteryWarn` (20/10/5%) ao descer (em `Config.batterySaver`, 5%, liga a economia: perfil power-saver e brilho pela metade, desfeitos ao ligar o carregador); <= 10% e critica (fura o Nao perturbe
 e fica ate dispensar). Ligar o carregador zera.
 
 **Grupos** (estilo macOS): um por app, ordenados por **prioridade** (urgencia
@@ -338,6 +352,16 @@ novos; os que so anunciam o endereco ficam de fora), clique conecta/desconecta o
 pareia e conecta, X esquece (2 cliques), bateria quando o dispositivo informa.
 Procura so com o menu aberto. A 0.3.2 nao registra agente BlueZ: dispositivo que
 pede PIN/confirmacao precisa de um agente externo (blueman-applet, `bluetoothctl`).
+
+**Monitores** (`menus/DisplayMenu.qml`, SUPER+CTRL+T; logica em `services/Displays.js`,
+testada no Node): o desenho das telas em escala a esquerda e as opcoes a direita. Arrastar
+encaixa ao vivo num lado do outro monitor, com snap (16 px) no comeco, centro e fim;
+as opcoes sao resolucao, taxa, escala, rotacao, posicao, alinhamento (comeco/centro/fim
+do lado encostado), espelhar e ligar/desligar. Aplicar entra ao vivo (`hyprctl eval` com `hl.monitor`) e abre 10 s
+para Manter; sem resposta volta sozinho. Manter grava `~/.local/state/eco/monitors.json`
+(todo monitor ja visto, pela descricao: segue o monitor em outra porta) e o
+`monitors.lua` gerado, que o `hypr/modules/monitors.lua` carrega por ultimo. Apagar os
+dois = monitores no automatico. Le o `hyprctl -j monitors all` so com o painel aberto.
 
 **Midia**: so aparece enquanto algo *toca* (aba de navegador pausada nao conta).
 Se voce pausar com o centro aberto ela fica ate fechar, p/ dar para retomar. O

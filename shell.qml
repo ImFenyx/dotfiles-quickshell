@@ -22,9 +22,10 @@ import qs.overlays
 //   scripts/     helpers de shell
 //
 // Multi-monitor: barra + moldura + exclusoes + tooltip + menus sao per-screen
-// (Variants model: Quickshell.screens). Launcher + OSD sao instancia unica que
-// segue o monitor focado. O centro de notificacoes tambem e instancia unica:
-// abre no monitor do sino clicado (centerScreen) ou, por IPC, no focado.
+// (Variants model: Quickshell.screens). Launcher, OSD, centro e os outros paineis sao
+// instancia unica: abrem no monitor focado (o centro no do sino clicado) e ficam nele
+// (PopupBase.wantScreen/pinnedScreen). Paineis diferentes podem ficar abertos em
+// monitores diferentes; abrir um fecha so os do mesmo monitor (components/Popups).
 ShellRoot {
   id: root
 
@@ -66,20 +67,20 @@ ShellRoot {
           function onPanelRequested(name) {
             if (scr.modelData !== root.focusedScreen)
               return;
-            const menu = { audio: audioMenu, bluetooth: btMenu, network: netMenu }[name];
+            const menu = { audio: audioMenu, bluetooth: btMenu, network: netMenu, displays: displayMenu }[name];
             scr.closeMenusExcept(menu);
-            if (menu === audioMenu || menu === btMenu)
+            if (menu === audioMenu || menu === btMenu || menu === displayMenu)
               root.menuScreen = scr.modelData;
             menu.toggle();
           }
         }
 
         // um popup por vez: abrir um fecha os outros (e o tooltip)
+        // so os desta tela: o outro monitor pode ter o seu painel aberto
         function closeMenusExcept(keep) {
           hoverTip.hide();
-          notifCenter.close();
-          for (const m of [netMenu, trayMenu, audioMenu, btMenu]) {
-            if (m !== keep)
+          for (const m of [notifCenter, netMenu, trayMenu, audioMenu, btMenu, displayMenu]) {
+            if (m !== keep && m.screen === scr.modelData)
               m.close();
           }
         }
@@ -144,25 +145,25 @@ ShellRoot {
 
   // agente polkit (pedidos de senha do sistema) no monitor focado
   PolkitDialog {
-    screen: root.focusedScreen
+    wantScreen: root.focusedScreen
   }
 
   // seletor de wallpaper (atalho "wallpaper") no monitor focado
   WallpaperPicker {
     id: wallpaperPicker
-    screen: root.focusedScreen
+    wantScreen: root.focusedScreen
   }
 
   // cheatsheet (atalho "cheatsheet", SUPER+F1) no monitor focado
   Cheatsheet {
     id: cheatsheet
-    screen: root.focusedScreen
+    wantScreen: root.focusedScreen
   }
 
   // overview dos workspaces (atalho "overview", SUPER+A) no monitor focado
   Overview {
     id: overview
-    screen: root.focusedScreen
+    wantScreen: root.focusedScreen
   }
 
   // captura e gravacao (atalhos "capture", "capture-screen", "record"; Print)
@@ -186,17 +187,17 @@ ShellRoot {
   // ---- single-instance (segue o foco): launcher + OSD + notificacoes ----
   Launcher {
     id: launcher
-    screen: root.focusedScreen
+    wantScreen: root.focusedScreen
   }
 
   Osd {
     id: osd
-    screen: root.focusedScreen
+    wantScreen: root.focusedScreen
   }
 
   NotifCenter {
     id: notifCenter
-    screen: root.centerScreen ?? root.focusedScreen
+    wantScreen: root.centerScreen ?? root.focusedScreen
     onAudioRequested: root.openFromCenter(audioMenu)
     onBluetoothRequested: root.openFromCenter(btMenu)
   }
@@ -204,11 +205,15 @@ ShellRoot {
   // mixer e Bluetooth: instancia unica, no monitor de onde foram abertos
   AudioMenu {
     id: audioMenu
-    screen: root.menuScreen ?? root.focusedScreen
+    wantScreen: root.menuScreen ?? root.focusedScreen
   }
   BtMenu {
     id: btMenu
-    screen: root.menuScreen ?? root.focusedScreen
+    wantScreen: root.menuScreen ?? root.focusedScreen
+  }
+  DisplayMenu {
+    id: displayMenu
+    wantScreen: root.menuScreen ?? root.focusedScreen
   }
 
   // com o centro aberto os toasts somem (ele ja mostra tudo)
@@ -303,7 +308,7 @@ ShellRoot {
     description: "Seletor de wallpaper"
     onPressed: wallpaperPicker.toggle()
   }
-  // Paineis da barra (SUPER+CTRL+A/B/I/P): o Scope do monitor focado abre
+  // Paineis da barra (SUPER+CTRL+A/B/I/T): o Scope do monitor focado abre
   signal panelRequested(string name)
   GlobalShortcut {
     name: "audio"
@@ -319,6 +324,11 @@ ShellRoot {
     name: "network"
     description: "Rede"
     onPressed: root.panelRequested("network")
+  }
+  GlobalShortcut {
+    name: "displays"
+    description: "Monitores"
+    onPressed: root.panelRequested("displays")
   }
   GlobalShortcut {
     name: "capture"
@@ -399,6 +409,75 @@ ShellRoot {
     description: "Luz noturna"
     onPressed: root.toggleNightLight()
   }
+  // Volume, mic, brilho e midia (teclas XF86 no keybindings.lua, repetindo e com a tela
+  // travada): a shell muda direto (PipeWire, MPRIS; brilho pelo brightnessctl), sem o
+  // sh + wpctl/playerctl + qs ipc que cada repeticao da tecla abria.
+  GlobalShortcut {
+    name: "volume-up"
+    description: "Volume +"
+    onPressed: Audio.stepSink(5)
+  }
+  GlobalShortcut {
+    name: "volume-down"
+    description: "Volume -"
+    onPressed: Audio.stepSink(-5)
+  }
+  GlobalShortcut {
+    name: "volume-mute"
+    description: "Mudo"
+    onPressed: Audio.toggleSinkMute()
+  }
+  GlobalShortcut {
+    name: "mic-up"
+    description: "Microfone +"
+    onPressed: Audio.stepSource(5)
+  }
+  GlobalShortcut {
+    name: "mic-down"
+    description: "Microfone -"
+    onPressed: Audio.stepSource(-5)
+  }
+  GlobalShortcut {
+    name: "mic-mute"
+    description: "Microfone mudo"
+    onPressed: Audio.toggleSourceMute()
+  }
+  GlobalShortcut {
+    name: "brightness-up"
+    description: "Brilho +"
+    onPressed: Brightness.step("5%+")
+  }
+  GlobalShortcut {
+    name: "brightness-down"
+    description: "Brilho -"
+    onPressed: Brightness.step("5%-")
+  }
+  GlobalShortcut {
+    name: "brightness-max"
+    description: "Brilho maximo"
+    onPressed: Brightness.step("100%")
+  }
+  GlobalShortcut {
+    name: "brightness-min"
+    description: "Brilho minimo"
+    onPressed: Brightness.step("1%")
+  }
+  GlobalShortcut {
+    name: "media-play"
+    description: "Tocar/pausar"
+    onPressed: Media.togglePlaying()
+  }
+  GlobalShortcut {
+    name: "media-next"
+    description: "Proxima"
+    onPressed: Media.next()
+  }
+  GlobalShortcut {
+    name: "media-prev"
+    description: "Anterior"
+    onPressed: Media.previous()
+  }
+
   // bind em Caps_Lock/Num_Lock sem consumir a tecla: so avisa p/ reler os LEDs.
   // O bind e `release = true`: o Hyprland manda o global como *released*, nao pressed.
   GlobalShortcut {

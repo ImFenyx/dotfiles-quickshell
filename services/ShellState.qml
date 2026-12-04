@@ -18,6 +18,11 @@ Singleton {
   property alias wallpaperVideo: adapter.wallpaperVideo
   property alias wallpaperPauseOnBattery: adapter.wallpaperPauseOnBattery
   property alias wallpaperVideoAudio: adapter.wallpaperVideoAudio
+  property alias wallpaperVideoOutputs: adapter.wallpaperVideoOutputs
+  property alias wallTransition: adapter.wallTransition
+  property alias wallDuration: adapter.wallDuration
+  property alias wallResize: adapter.wallResize
+  property alias wallSlideshow: adapter.wallSlideshow
   property alias volumeGuard: adapter.volumeGuard
   // captura e gravacao (barra da tela de captura)
   property alias captureCopy: adapter.captureCopy
@@ -63,8 +68,13 @@ Singleton {
       property bool sound: true
       property int emojiTone: 0       // 0 = padrao, 1..5 = tons de pele
       property string wallpaperVideo: ""   // video em uso como wallpaper ("" = imagem do awww)
-      property bool wallpaperPauseOnBattery: true   // atalho "Pausar video" no centro
-      property bool wallpaperVideoAudio: false      // atalho "Som do video" no centro
+      property bool wallpaperPauseOnBattery: true   // "Pausar na bateria" no seletor de wallpaper
+      property bool wallpaperVideoAudio: false      // "Som do video" no seletor de wallpaper
+      property var wallpaperVideoOutputs: []        // telas do video ([] = todas)
+      property string wallTransition: "center"      // transicao do awww (--transition-type)
+      property real wallDuration: 1.2               // s
+      property string wallResize: "crop"            // crop (preencher) | fit (caber) | no (original)
+      property int wallSlideshow: 0                 // troca automatica a cada N min (0 = desligada)
       property bool volumeGuard: true               // "Protecao de volume" no mixer (services/Audio)
       property bool captureCopy: true               // captura vai para o clipboard
       property bool captureSave: true               // captura salva em captureDir

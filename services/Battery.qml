@@ -9,6 +9,10 @@ import qs.components
 // Aviso de bateria baixa: um por limite (Config.batteryWarn) ao descer na
 // bateria, pelo proprio daemon (notify-send -> toast, som, historico). Ligar o
 // carregador zera.
+// Em Config.batterySaver (5%) liga a economia, como o Android, no lugar do hibernar
+// do UPower (system/etc/UPower/UPower.conf.d): perfil power-saver e brilho pela
+// metade. Ao ligar o carregador volta o que a economia mexeu, so se o usuario nao
+// tinha mexido de novo (o TLP ja troca o perfil sozinho com o carregador).
 Singleton {
   id: root
 
@@ -28,11 +32,46 @@ Singleton {
   }
 
   property int warned: 101          // menor limite ja avisado nesta descarga
-  onPercentChanged: checkLow()
+  onPercentChanged: {
+    checkLow();
+    saver();
+  }
   // + perfil de energia do Hyprland (efeitos pesados so na tomada): hypr/modules/profile.lua
   onOnBatteryChanged: {
     checkLow();
+    saver();
     Quickshell.execDetached(["hyprctl", "eval", "eco_profile()"]);
+  }
+
+  property bool saverOn: false
+  property int saverBright: -1      // brilho (%) de antes da economia
+  property int saverTo: -1          // brilho (%) que a economia pos
+
+  function saver() {
+    if (!present || Config.batterySaver <= 0)
+      return;
+    if (!onBattery) {
+      if (!saverOn)
+        return;
+      saverOn = false;
+      if (saverBright >= 0 && Brightness.pct >= 0 && Brightness.pct <= saverTo + 1)
+        Brightness.step(saverBright + "%");
+      if (Energy.profile === "power-saver")
+        Energy.set("balanced");
+      return;
+    }
+    if (saverOn || percent > Config.batterySaver)
+      return;
+    saverOn = true;
+    Energy.set("power-saver");
+    if (Brightness.pct >= 0) {
+      saverBright = Brightness.pct;
+      saverTo = Math.max(5, Math.round(Brightness.pct / 2));
+      if (saverTo < saverBright)
+        Brightness.step(saverTo + "%");
+      else
+        saverTo = saverBright;
+    }
   }
 
   function checkLow() {
@@ -49,6 +88,7 @@ Singleton {
       return;
     warned = t;
     const crit = t <= 10;
-    Quickshell.execDetached(["notify-send", "-a", "Bateria", "-u", crit ? "critical" : "normal", "-i", crit ? "battery-caution" : "battery-low", "Bateria baixa", percent + "% restantes: conecte o carregador"]);
+    const eco = Config.batterySaver > 0 && percent <= Config.batterySaver;
+    Quickshell.execDetached(["notify-send", "-a", "Bateria", "-u", crit ? "critical" : "normal", "-i", crit ? "battery-caution" : "battery-low", "Bateria baixa", percent + "% restantes: " + (eco ? "economia de energia ligada, conecte o carregador" : "conecte o carregador")]);
   }
 }

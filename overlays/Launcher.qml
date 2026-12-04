@@ -10,7 +10,8 @@ import "LauncherSearch.js" as Search
 
 // Launcher (substitui o rofi: drun, emoji, kaomoji e cliphist): dockado
 // baixo-centro, fundido na borda, abre p/ cima. Busca multi-termo + fuzzy +
-// frecency com decaimento + teclado/mouse. Modos pelo 1o caractere (ou direto pelo IPC):
+// frecency com decaimento + teclado/mouse. Modos pelo 1o caractere, pelos botoes acima
+// da busca (Tab/Shift+Tab andam por eles, mantendo o texto) ou direto pelo IPC:
 //   (nada) apps   = calculadora (qalc)   : emoji   ; kaomoji   # clipboard (cliphist)   @ janelas
 // Todo modo devolve itens {icon | glyph (+ nerd), title, sub, act}; Enter/clique roda act.
 PopupBase {
@@ -19,7 +20,7 @@ PopupBase {
 
   fromBottom: true
   tuck: 1                 // mesma cor da borda = sem hairline
-  panelWidth: 600
+  panelWidth: 640
   padTop: Theme.space.lg
   padBottom: Theme.space.lg
   padX: Theme.space.lg
@@ -39,6 +40,24 @@ PopupBase {
       "@": "win"
     })
   readonly property string mode: prefixes[searchInput.text.charAt(0)] || "apps"
+  // botoes de modo, na ordem do Tab
+  readonly property var modes: [
+    { id: "apps", p: "", l: "Apps", icon: Icons.search },
+    { id: "calc", p: "=", l: "Cálculo", icon: Icons.calculator },
+    { id: "emoji", p: ":", l: "Emoji", icon: Icons.smile },
+    { id: "kaomoji", p: ";", l: "Kaomoji", icon: Icons.kaomoji },
+    { id: "clip", p: "#", l: "Clipboard", icon: Icons.clipboard },
+    { id: "win", p: "@", l: "Janelas", icon: Icons.window }
+  ]
+  // troca o modo e mantem o que ja foi digitado
+  function setMode(i) {
+    const m = modes[(i + modes.length) % modes.length];
+    searchInput.text = m.p + query;
+    searchInput.cursorPosition = searchInput.text.length;
+  }
+  function stepMode(d) {
+    setMode(modes.findIndex(m => m.id === mode) + d);
+  }
   readonly property string query: mode === "apps" ? searchInput.text : searchInput.text.slice(1)
 
   // abre no modo do prefixo; mesmo modo ja aberto = fecha (atalho alterna)
@@ -687,6 +706,54 @@ PopupBase {
     text: root.mode === "emoji" ? (root.tonePick ? "← →  tom de pele     Enter  inserir     Esc  voltar" : "›  tem tom de pele: Enter ou clique abre a escolha") : (root.imageGrid ? "Alt+t  texto" : "Alt+i  imagens") + "     Alt+d  apagar     Alt+p  apagar as de cima     Alt+n  apagar as de baixo"
   }
 
+  // modos: clique ou Tab/Shift+Tab (na busca)
+  RowLayout {
+    Layout.fillWidth: true
+    Layout.topMargin: Theme.space.sm
+    Layout.bottomMargin: Theme.space.sm
+    spacing: Theme.space.xs
+    Repeater {
+      model: root.modes
+      delegate: Rectangle {
+        id: modeChip
+        required property var modelData
+        required property int index
+        readonly property bool on: root.mode === modelData.id
+        Layout.fillWidth: true
+        Layout.preferredWidth: 1
+        implicitHeight: 30
+        radius: height / 2
+        color: on ? Theme.primary : Theme.surfaceContainer
+        StateLayer { hovered: modeArea.containsMouse; pressed: modeArea.pressed; tint: modeChip.on ? Theme.fgPrimary : Theme.fgSurface }
+        RowLayout {
+          anchors.centerIn: parent
+          width: Math.min(implicitWidth, parent.width - 2 * Theme.space.sm)
+          spacing: Theme.space.xs
+          Glyph {
+            color: modeChip.on ? Theme.fgPrimary : Theme.fgSurface
+            font.pixelSize: Theme.icon.xs
+            text: modeChip.modelData.icon
+          }
+          UiText {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            color: modeChip.on ? Theme.fgPrimary : Theme.fgSurface
+            font.pixelSize: Theme.type.label_m
+            font.weight: modeChip.on ? Font.Bold : Font.Medium
+            text: modeChip.modelData.l
+          }
+        }
+        MouseArea {
+          id: modeArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: root.setMode(modeChip.index)
+        }
+      }
+    }
+  }
+
   Rectangle {
     Layout.fillWidth: true
     Layout.preferredHeight: 42
@@ -716,6 +783,12 @@ PopupBase {
             root.close();
         }
         Keys.onPressed: event => {
+          // Tab/Shift+Tab: proximo/anterior modo (Shift+Tab chega como Backtab)
+          if (event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
+            root.stepMode(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1);
+            event.accepted = true;
+            return;
+          }
           // popup de tom aberto: setas escolhem, Enter insere; digitar fecha (onTextChanged)
           if (root.tonePick) {
             if (event.key === Qt.Key_Left || event.key === Qt.Key_Right)
@@ -777,7 +850,7 @@ PopupBase {
           color: Theme.outline
           font.pixelSize: Theme.type.body_m
           font.weight: Font.Medium
-          text: "Apps     =  calculadora     :  emoji     ;  kaomoji     #  clipboard     @  janelas"
+          text: "Buscar apps     Tab  troca o modo     prefixos  = : ; # @"
         }
       }
     }
