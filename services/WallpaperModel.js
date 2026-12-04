@@ -166,6 +166,11 @@ function resolutionKey(item) {
   return item.w && item.h ? item.w + "x" + item.h : null;
 }
 
+function scopeItems(index, opts) {
+  const o = opts || {};
+  return descendants(index, o.mode === "all" ? "" : (o.cwd || ""));
+}
+
 function filterItems(items, opts) {
   const o = opts || {};
   const kind = o.kind || "all";
@@ -265,4 +270,4 @@ function parseLine(line, root) {
 }
 
 if (typeof module !== "undefined")
-  module.exports = { parseLine, parseFps, encodePath, fold, naturalCompare, buildIndex, children, descendants, mosaic, results, parentRel, filterItems, resolutionOptions, parseResolution, resolutionKey, formatBytes, formatDuration, numOrNull, intOrNull };
+  module.exports = { parseLine, parseFps, encodePath, fold, naturalCompare, buildIndex, children, descendants, mosaic, results, parentRel, scopeItems, filterItems, resolutionOptions, parseResolution, resolutionKey, formatBytes, formatDuration, numOrNull, intOrNull };

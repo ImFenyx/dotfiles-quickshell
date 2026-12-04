@@ -23,6 +23,9 @@ Singleton {
   property alias wallDuration: adapter.wallDuration
   property alias wallResize: adapter.wallResize
   property alias wallSlideshow: adapter.wallSlideshow
+  property alias wallRoot: adapter.wallRoot
+  property alias wallMode: adapter.wallMode
+  property alias wallSidebar: adapter.wallSidebar
   property alias volumeGuard: adapter.volumeGuard
   // captura e gravacao (barra da tela de captura)
   property alias captureCopy: adapter.captureCopy
@@ -75,6 +78,9 @@ Singleton {
       property real wallDuration: 1.2               // s
       property string wallResize: "crop"            // crop (preencher) | fit (caber) | no (original)
       property int wallSlideshow: 0                 // troca automatica a cada N min (0 = desligada)
+      property string wallRoot: ""                  // raiz do navegador ("" = Config.wallpaperDir)
+      property string wallMode: "folders"           // folders | all
+      property bool wallSidebar: true               // opcoes visiveis no seletor
       property bool volumeGuard: true               // "Protecao de volume" no mixer (services/Audio)
       property bool captureCopy: true               // captura vai para o clipboard
       property bool captureSave: true               // captura salva em captureDir

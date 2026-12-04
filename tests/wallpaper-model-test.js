@@ -290,6 +290,16 @@ test("results: modo tudo ignora cwd e os filtros valem", () => {
   assert.deepEqual(empty, []);
 });
 
+test("scopeItems: pastas usa a subarvore do cwd, tudo usa a raiz", () => {
+  const idx = M.buildIndex(sample);
+  assert.deepEqual(M.scopeItems(idx, { cwd: "sub", mode: "folders" }).map(i => i.rel), [
+    "sub/b.png", "sub/video/c.mp4",
+  ]);
+  assert.deepEqual(M.scopeItems(idx, { cwd: "sub", mode: "all" }).map(i => i.rel), [
+    "a.jpg", "outro/Coração.jpg", "outro/d.webp", "sub/b.png", "sub/video/c.mp4",
+  ]);
+});
+
 test("formatBytes e formatDuration", () => {
   assert.equal(M.formatBytes(0), "0 B");
   assert.equal(M.formatBytes(1023), "1023 B");

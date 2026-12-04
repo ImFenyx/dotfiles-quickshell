@@ -4,9 +4,11 @@ import Quickshell
 import Quickshell.Io
 import QtQuick
 import qs.components
+import "WallpaperModel.js" as Model
 
-// Wallpapers p/ o seletor: imagens e videos de Config.wallpaperDir com miniatura
-// em cache (scripts/wall-thumbs.sh, so roda quando o seletor abre).
+// Wallpapers p/ o navegador: varredura recursiva de Config.wallpaperDir (ou da raiz
+// escolhida) com miniatura em cache (scripts/wall-scan.sh). A arvore e os filtros sao
+// logica pura em WallpaperModel.js.
 // - Imagem: Config.wallpaperApply (awww); o awww-daemon restaura no boot sozinho.
 // - Video: Config.wallpaperVideoPlayer via scripts/wall-video.sh numa unidade
 //   transiente do systemd (qs-wallvideo): sobrevive a reload da shell, fica
@@ -18,10 +20,94 @@ import qs.components
 // Opcoes do seletor (ShellState.wall*): transicao, duracao e ajuste das imagens, uma
 // tela so ou todas (imagem: awww -o; video: um por vez, nas telas escolhidas) e a troca
 // automatica (imagem aleatoria por tela a cada N min; para enquanto toca video).
+//
+// Navegacao: rootDir/dirMode/sidebar persistem; cwd e filtros sao da sessao. Em
+// "folders" o escopo e a subarvore do cwd; em "all" e a raiz inteira. Filtros valem
+// para a grade, para os chips de resolucao e para o aleatorio.
 Singleton {
   id: root
 
-  property var items: []            // {path, name, thumb, video}
+  // ---- navegacao e filtros ----
+  property string rootDir: ShellState.wallRoot !== "" ? ShellState.wallRoot : Config.wallpaperDir
+  property string cwd: ""           // relativo a rootDir ("" = raiz)
+  property string dirMode: "folders" // folders | all
+  property string kind: "all"       // all | image | video
+  property var resolutions: []      // chaves "1366x768" (uniao)
+  property string query: ""
+  property var items: []            // Item[] da ultima varredura
+  property var index: ({})          // arvore construida a partir de items
+  property var pendingItems: []
+  property string scanRoot: ""
+  property bool scanning: false
+  property string error: ""
+  property bool primed: false       // ja terminou 1 varredura (depois, a grade so troca no fim)
+  property bool restartPending: false
+  property int lineBatch: 0
+
+  readonly property var filtered: Model.filterItems(scopeItems(), { kind: kind, query: query, resolutions: resolutions })
+  readonly property var resolutionOptions: Model.resolutionOptions(
+    Model.filterItems(scopeItems(), { kind: kind, query: query }), resolutions)
+  readonly property var results: Model.results(index, {
+    cwd: cwd, mode: dirMode, kind: kind, query: query, resolutions: resolutions
+  })
+  readonly property int total: items.length
+  readonly property bool filterActive: kind !== "all" || query !== "" || resolutions.length > 0
+
+  function scopeItems() {
+    return Model.scopeItems(index, { cwd: cwd, mode: dirMode });
+  }
+  function resetFilters() {
+    kind = "all";
+    resolutions = [];
+    query = "";
+  }
+  function setRoot(path) {
+    const clean = String(path).replace(/\/+$/, "") || "/";
+    if (clean === rootDir)
+      return;
+    ShellState.wallRoot = clean;
+    rootDir = clean;
+    cwd = "";
+    resetFilters();
+    error = "";
+    items = [];
+    index = ({});
+    pendingItems = [];
+    primed = false;
+    refresh();
+  }
+  function enter(rel) {
+    if (index[rel])
+      cwd = rel;
+  }
+  function up() {
+    cwd = Model.parentRel(cwd);
+  }
+  function setMode(m) {
+    dirMode = m === "all" ? "all" : "folders";
+    ShellState.wallMode = dirMode;
+  }
+  function toggleResolution(key) {
+    resolutions = resolutions.indexOf(key) >= 0 ? resolutions.filter(k => k !== key) : resolutions.concat([key]);
+  }
+  function addResolution(text) {
+    const r = Model.parseResolution(text);
+    if (!r)
+      return false;
+    if (resolutions.indexOf(r.key) < 0)
+      resolutions = resolutions.concat([r.key]);
+    return true;
+  }
+  function clearResolutions() {
+    resolutions = [];
+  }
+  function bytesText(n) {
+    return Model.formatBytes(n);
+  }
+  function durationText(n) {
+    return Model.formatDuration(n);
+  }
+
   property var images: ({})         // tela -> imagem do awww (awww query + o que aplicamos)
   property string image: ""         // ultima imagem aplicada (de onde o tema Wallpaper tira as cores)
   readonly property string video: ShellState.wallpaperVideo
@@ -74,19 +160,72 @@ Singleton {
         root.sendPause();
     }
   }
-  readonly property bool loading: listProc.running
+  readonly property bool loading: scanning
   readonly property string unit: "qs-wallvideo"
 
-  property var pending: []
-  property bool primed: false       // ja listou 1x (depois, a grade so troca no fim)
   property bool restored: false
 
-  function refresh() {
-    pending = [];
-    listProc.running = false;
+  function startScan() {
+    pendingItems = [];
+    lineBatch = 0;
+    scanRoot = rootDir;
+    error = "";
+    scanning = true;
+    listProc.command = ["bash", Quickshell.shellPath("scripts/wall-scan.sh"), "-j", "4", rootDir];
     listProc.running = true;
     queryProc.running = false;
     queryProc.running = true;
+  }
+  function refresh() {
+    if (restartPending)
+      return;
+    if (listProc.running) {
+      restartPending = true;
+      listProc.running = false;
+    } else {
+      startScan();
+    }
+  }
+  function publish() {
+    items = pendingItems.slice().sort((a, b) => Model.naturalCompare(a.rel, b.rel));
+    index = Model.buildIndex(items);
+  }
+  // linha: rel thumb kind mtime bytes w h duration codec fps bitrate
+  function addLine(line) {
+    if (scanRoot !== rootDir)
+      return;
+    const it = Model.parseLine(line, scanRoot);
+    if (!it)
+      return;
+    pendingItems.push(it);
+    if (!primed && ++lineBatch >= 25) {
+      lineBatch = 0;
+      items = pendingItems.slice();
+      index = Model.buildIndex(items);
+    }
+  }
+  function finishScan(code) {
+    scanning = false;
+    if (scanRoot !== rootDir)
+      return;
+    // raiz sumiu: volta para a pasta padrao (se ela tambem sumiu, so avisa)
+    if (code === 2) {
+      const missing = scanRoot;
+      error = "Pasta não encontrada: " + missing;
+      if (rootDir !== Config.wallpaperDir) {
+        setRoot(Config.wallpaperDir);
+        error = "Pasta não encontrada: " + missing;
+      }
+      return;
+    }
+    if (code === 3) {
+      error = "Faltam magick, ffmpeg ou ffprobe para gerar as miniaturas.";
+      return;
+    }
+    publish();
+    primed = true;
+    if (cwd !== "" && !index[cwd])
+      cwd = "";
   }
 
   // output "" = todas as telas
@@ -126,9 +265,9 @@ Singleton {
     images = m;
   }
 
-  // imagem aleatoria (diferente da atual) em cada tela escolhida
+  // imagem aleatoria (diferente da atual) em cada tela escolhida; respeita os filtros
   function random(output) {
-    const pool = items.filter(i => !i.video);
+    const pool = filtered.filter(i => !i.video);
     if (pool.length === 0)
       return;
     const outs = (output ?? "") === "" ? screenNames() : [output];
@@ -177,40 +316,37 @@ Singleton {
     if (video !== "")
       startVideo(video, false);
   }
-  Connections {
-    target: ShellState
-    function onReadyChanged() {
-      root.restore();
-    }
-  }
-  Component.onCompleted: restore()
 
   Process {
     id: listProc
-    command: ["sh", Quickshell.shellPath("scripts/wall-thumbs.sh"), Config.wallpaperDir]
     stdout: SplitParser {
-      // caminho<TAB>miniatura<TAB>image|video
-      onRead: line => {
-        const f = line.split("\t");
-        if (f.length < 3)
-          return;
-        root.pending.push({
-          path: f[0],
-          name: f[0].slice(f[0].lastIndexOf("/") + 1).replace(/\.[^.]+$/, ""),
-          thumb: "file://" + f[1],
-          video: f[2] === "video"
-        });
-        // 1a vez (miniaturas sendo geradas): a grade enche conforme saem
-        if (!root.primed)
-          root.items = root.pending.slice();
-      }
+      onRead: line => root.addLine(line)
     }
-    // depois, a lista nova (com remocoes) entra inteira no fim: reabrir nao pisca vazio
-    onExited: {
-      root.items = root.pending.slice();
-      root.primed = true;
+    onExited: code => {
+      if (root.restartPending) {
+        root.restartPending = false;
+        root.startScan();
+        return;
+      }
+      root.finishScan(code);
     }
   }
+
+  // Estado persistido chega depois do Component.onCompleted: aplica uma vez.
+  property bool stateApplied: false
+  function applyState() {
+    if (stateApplied || !ShellState.ready)
+      return;
+    stateApplied = true;
+    rootDir = ShellState.wallRoot !== "" ? ShellState.wallRoot : Config.wallpaperDir;
+    dirMode = ShellState.wallMode === "all" ? "all" : "folders";
+    restore();
+  }
+  Connections {
+    target: ShellState
+    function onReadyChanged() { root.applyState(); }
+  }
+  Component.onCompleted: applyState()
 
   // a imagem atual ja na partida: a 1a abertura ja seleciona e rola ate ela
   Process {
