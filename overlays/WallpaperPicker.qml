@@ -30,10 +30,12 @@ PopupBase {
   readonly property var entries: Wallpapers.results
   readonly property var shown: Wallpapers.shownOn(target)
   readonly property string fullPath: Wallpapers.rootDir + (Wallpapers.dirMode === "folders" && Wallpapers.cwd !== "" ? "/" + Wallpapers.cwd : "")
-  property real sideW: ShellState.wallSidebar ? 340 : 0
-  Behavior on sideW {
-    NumberAnimation { duration: Theme.animMove }
+  property real sideP: ShellState.wallSidebar ? 1 : 0
+  Behavior on sideP {
+    enabled: !Theme.reduceMotion
+    SpringPanel {}
   }
+  readonly property real sideW: 340 * Math.max(0, Math.min(1, sideP))
   onSideWChanged: sideTimer.restart()
   Timer {
     id: sideTimer
@@ -533,6 +535,7 @@ PopupBase {
     WallpaperSidebar {
       id: sidebar
       popup: root
+      sideP: root.sideP
       visible: root.sideW > 0
       clip: true
       Layout.preferredWidth: root.sideW

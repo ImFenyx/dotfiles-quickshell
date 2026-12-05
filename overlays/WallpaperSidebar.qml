@@ -10,6 +10,8 @@ import qs.services
 Item {
   id: side
   property var popup: null
+  property real sideP: 1
+  readonly property real openP: Math.max(0, Math.min(1, sideP))
 
   readonly property var fits: [{ v: "crop", l: "Preencher" }, { v: "fit", l: "Caber" }, { v: "no", l: "Original" }]
   readonly property var transitions: [{ v: "center", l: "Círculo" }, { v: "fade", l: "Fade" }, { v: "wave", l: "Onda" }, { v: "wipe", l: "Varrer" }, { v: "random", l: "Aleatória" }, { v: "none", l: "Nenhuma" }]
@@ -18,10 +20,16 @@ Item {
   readonly property var kinds: [{ v: "all", l: "Tudo" }, { v: "image", l: "Imagem" }, { v: "video", l: "Vídeo" }]
   property bool badResolution: false
 
+  // Largura fixa: a sidebar nao reflui os chips enquanto o container fecha; o
+  // conteudo sai deslizando/fazendo fade para a direita, clipado pelo painel.
   Flickable {
     id: flick
-    anchors.fill: parent
-    anchors.rightMargin: 10
+    width: 330
+    height: parent.height
+    x: (1 - side.openP) * 10
+    scale: 0.97 + 0.03 * side.openP
+    opacity: Math.max(0, Math.min(1, (side.openP - 0.2) / 0.8))
+    transformOrigin: Item.Right
     contentWidth: width
     contentHeight: col.implicitHeight
     clip: true
@@ -43,6 +51,7 @@ Item {
       OptionRow {
         title: "Tipo"
         titleWidth: 84
+        slideAccent: true
         labels: side.kinds.map(k => k.l)
         current: side.kinds.findIndex(k => k.v === Wallpapers.kind)
         onPicked: i => {
@@ -161,6 +170,7 @@ Item {
         visible: ShellState.wallTransition !== "none"
         title: "Duração"
         titleWidth: 84
+        slideAccent: true
         labels: side.durations.map(d => String(d).replace(".", ",") + " s")
         current: side.durations.indexOf(ShellState.wallDuration)
         onPicked: i => ShellState.wallDuration = side.durations[i]
@@ -221,6 +231,7 @@ Item {
 
   Item {
     visible: flick.contentHeight > flick.height
+    opacity: Math.max(0, Math.min(1, (side.openP - 0.2) / 0.8))
     anchors.top: parent.top
     anchors.right: parent.right
     width: 4

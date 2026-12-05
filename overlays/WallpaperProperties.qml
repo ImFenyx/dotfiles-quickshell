@@ -16,16 +16,51 @@ FocusScope {
 
   property var item: null
   property bool copied: false
+  property real openP: 0
+  property bool closing: false
   signal closed
 
+  Behavior on openP {
+    enabled: !Theme.reduceMotion
+    SpringPanel {}
+  }
+
+  // Um quadro com o cartao parado antes de animar: a miniatura carrega em paralelo
+  // e o primeiro frame do modal nao entra com o preview vazio.
+  Timer {
+    id: openDelay
+    interval: 16
+    onTriggered: {
+      if (root.item !== null && !root.closing)
+        root.openP = 1;
+    }
+  }
   function open(it) {
+    closing = false;
     item = it;
     copied = false;
     forceActiveFocus();
+    openP = 0;
+    openDelay.restart();
   }
   function close() {
+    if (item === null || closing)
+      return;
+    closing = true;
+    openP = 0;
+    if (Theme.reduceMotion)
+      finishClose();
+  }
+  function finishClose() {
+    if (!closing)
+      return;
+    closing = false;
     item = null;
     closed();
+  }
+  onOpenPChanged: {
+    if (closing && Math.abs(openP) < 0.01)
+      finishClose();
   }
   function fileName() {
     if (!item)
@@ -55,6 +90,7 @@ FocusScope {
   Rectangle {
     anchors.fill: parent
     color: Qt.alpha(Theme.scrim, 0.55)
+    opacity: Math.max(0, Math.min(1, root.openP))
     // o corpo do picker tem cantos inferiores arredondados; o scrim acompanha
     bottomLeftRadius: Theme.shape.popup
     bottomRightRadius: Theme.shape.popup
@@ -74,6 +110,12 @@ FocusScope {
     border.width: 1
     border.color: Theme.outlineVariant
     clip: true
+    transform: Scale {
+      origin.x: card.width / 2
+      origin.y: card.height / 2
+      xScale: (0.92 + 0.08 * root.openP) * (0.96 + 0.04 * root.openP)
+      yScale: (0.92 + 0.08 * root.openP) * (1.04 - 0.04 * root.openP)
+    }
 
     // impede que o clique no cartao chegue no fundo (fecha o modal)
     MouseArea {
