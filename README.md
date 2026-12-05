@@ -40,7 +40,7 @@ menus/           NetMenu, PowerMenu, AudioMenu (mixer; VolumeRow), BtMenu, Displ
 overlays/        Launcher, Osd, NotifToasts, Lock (tela de bloqueio), PolkitDialog (agente polkit),
                  WallpaperPicker
 scripts/         helpers de shell (updates, frecency, netinfo, notif-sound, cliphist-thumbs,
-                 wall-thumbs, wall-video, power-check, perf)
+                 wall-scan, wall-video, power-check, perf)
 data/            listas estaticas (kaomoji.tsv)
 ```
 
@@ -98,6 +98,9 @@ Regras de bolso:
   O que nao existe some do painel.
 - `pacman-contrib` (`checkupdates`) e `paru` — badge de atualizacoes
 - `kitty`, `pavucontrol`, `cal` (util-linux), `hyprctl`
+- Wallpapers: `imagemagick` (`magick`), `ffmpeg`/`ffprobe`, `awww` (imagem),
+  `mpvpaper` ou `gslapper` (video), `kdialog` (escolher pasta), `wl-clipboard`
+  (`wl-copy`, copiar caminho) e `xdg-open` (abrir a pasta nas propriedades)
 - PAM: o lock nativo usa o servico `login` do sistema (`/etc/pam.d/login`, do util-linux),
   sem depender de outro locker; se o PAM nao iniciar, o erro aparece no proprio lock
 - polkit: a propria shell e o agente (`overlays/PolkitDialog.qml`). So um agente registra
@@ -168,10 +171,18 @@ Vazio = so o numero; special = o glifo. Ativo: mauve e mais largo (spring).
 
 ## Wallpaper
 
-`SUPER+CTRL+W` abre o seletor (`overlays/WallpaperPicker.qml`): grade com as
-imagens e videos (selo ▶) de `Config.wallpaperDir`, busca pelo nome, setas
-navegam, Enter/clique aplica e fecha. O que esta na tela escolhida fica marcado e
-ja vem selecionado. A direita, as opcoes (guardadas no `ShellState`):
+`SUPER+CTRL+W` abre o seletor (`overlays/WallpaperPicker.qml`): navega a pasta
+escolhida (ou `Config.wallpaperDir`) por subpastas, com busca e filtros. O modo
+**Pastas** mostra as subpastas (mosaico 2x2 + contagem), os arquivos do nivel e uma
+celula de voltar quando dentro de uma subpasta; **Tudo** achata a raiz inteira e
+mostra a pasta relativa na segunda linha do nome. A busca filtra a subarvore atual
+sem trocar de modo, e os chips de resolucao (multi-selecao, uniao), tipo e o campo
+`1366x768` reagem ao resultado (uma resolucao escolhida continua visivel com 0).
+Setas navegam, Enter/clique aplica ou entra, Backspace sobe com a busca vazia,
+clique direito ou `Alt+Enter` abre as propriedades (resolucao, tamanho, data,
+duracao/codec/fps/bitrate do video, copiar caminho, abrir pasta), Esc fecha o
+modal e depois o seletor. O rodape mostra os dados do item sob o mouse ou
+selecionado. A direita, as opcoes (guardadas no `ShellState`):
 
 - **Tela**: todas ou uma so. Imagem: `awww img -o <tela>`. Video: um por vez, nas
   telas escolhidas; imagem numa tela que tinha video deixa o video so nas outras.
@@ -181,9 +192,10 @@ ja vem selecionado. A direita, as opcoes (guardadas no `ShellState`):
 - **Trocar sozinho** a cada 5/15/30/60 min: imagem aleatoria (diferente da atual) em
   cada tela; parada enquanto toca video. "Aleatorio agora" faz o mesmo na hora. Com o
   tema Wallpaper ativo, cada troca regenera as cores.
-Miniaturas 320x180 em `~/.cache/quickshell/wallthumbs`, geradas 1x por
-arquivo+mtime (`scripts/wall-thumbs.sh`: um `stat` p/ a pasta toda; video = um
-quadro de 1s pelo `ffmpeg`).
+Miniaturas 320x180 em `~/.cache/quickshell/wallthumbs/v2`, geradas 1x por
+arquivo+mtime+tamanho (`scripts/wall-scan.sh`: varredura recursiva, segue symlink
+so da raiz e ignora pastas com ponto; imagem pelo `magick`, video = um quadro de
+1s pelo `ffmpeg` + metadados do `ffprobe`).
 
 - **Imagem**: `Config.wallpaperApply` (`awww img`) mais as opcoes acima; o
   `awww-daemon` (servico) restaura a ultima de cada tela no boot.

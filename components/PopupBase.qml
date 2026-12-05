@@ -28,6 +28,7 @@ PanelWindow {
   // da janela, FORA do clip do painel principal, e atras dele (slide "de tras").
   property alias floating: floatHost.data
   property alias floatLayer: floatHost
+  property alias overlay: overlayItem.data
   property alias spacing: slot.spacing
   readonly property real contentImplicitWidth: slot.implicitWidth
   readonly property real panelHeight: slot.implicitHeight + padTop + padBottom
@@ -290,6 +291,14 @@ PanelWindow {
         anchors.leftMargin: root.padX + root.flareL
         anchors.rightMargin: root.padRight + root.flareR
         spacing: 2
+      }
+
+      // Camada para modal/overlay acima do conteudo (nao entra no panelHeight).
+      // `slot` e ColumnLayout: um filho direto nao consegue anchors.fill; aqui consegue.
+      Item {
+        id: overlayItem
+        anchors.fill: parent
+        z: 10
       }
     }
   }

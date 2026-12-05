@@ -1,16 +1,17 @@
 import QtQuick
 import QtQuick.Layouts
 import Quickshell
+import Quickshell.Io
 import Quickshell.Widgets
 import qs.components
 import qs.services
 
-// Seletor de wallpaper (SUPER+CTRL+W): desce da barra com a grade de miniaturas
-// de Config.wallpaperDir (imagens e videos, estes com selo ▶) e as opcoes a direita
-// (services/Wallpapers): tela (todas ou uma), ajuste, transicao, duracao, troca
-// automatica e, com video tocando, pausar na bateria e som. Busca pelo nome, setas
-// navegam, Enter/clique aplica e fecha (a transicao do awww aparece logo depois), Esc
-// sai. O que esta na tela escolhida fica marcado e ja vem selecionado.
+// Seletor de wallpaper (SUPER+CTRL+W): navega a pasta escolhida (ou Config.wallpaperDir)
+// por subpastas, com busca/filtros e opcoes a direita. Modo "Pastas" mostra subpastas
+// (mosaico + contagem) e os arquivos do nivel; "Tudo" achata a raiz inteira. A primeira
+// celula e o voltar quando dentro de uma subpasta. Aplicar/entrar: clique ou Enter;
+// propriedades: clique direito ou Alt+Enter; Esc sai. Raiz, modo e sidebar persistem;
+// filtros e a pasta atual sao da sessao.
 PopupBase {
   id: root
   layerName: "wallpaper"
@@ -24,18 +25,23 @@ PopupBase {
 
   readonly property int cols: 4
   property int sel: 0
-  property string target: ""   // tela ("" = todas); fica entre aberturas
+  property string target: ""      // tela ("" = todas); fica entre aberturas
+  property var hoverEntry: null
+  readonly property var entries: Wallpapers.results
   readonly property var shown: Wallpapers.shownOn(target)
-
-  // opcoes: valor salvo (ShellState) <-> chip
-  readonly property var fits: [{ v: "crop", l: "Preencher" }, { v: "fit", l: "Caber" }, { v: "no", l: "Original" }]
-  readonly property var transitions: [{ v: "center", l: "Círculo" }, { v: "fade", l: "Fade" }, { v: "wave", l: "Onda" }, { v: "wipe", l: "Varrer" }, { v: "random", l: "Aleatória" }, { v: "none", l: "Nenhuma" }]
-  readonly property var durations: [0.5, 1.2, 2, 3]
-  readonly property var slides: [0, 1, 5, 15, 30, 60]
-
-  readonly property var results: {
-    const q = search.text.trim().toLowerCase();
-    return q === "" ? Wallpapers.items : Wallpapers.items.filter(it => it.name.toLowerCase().includes(q));
+  readonly property string fullPath: Wallpapers.rootDir + (Wallpapers.dirMode === "folders" && Wallpapers.cwd !== "" ? "/" + Wallpapers.cwd : "")
+  property real sideW: ShellState.wallSidebar ? 340 : 0
+  Behavior on sideW {
+    NumberAnimation { duration: Theme.animMove }
+  }
+  onSideWChanged: sideTimer.restart()
+  Timer {
+    id: sideTimer
+    interval: Theme.animMove + 30
+    onTriggered: {
+      if (grid)
+        revealSelection(false);
+    }
   }
 
   function toggle() {
@@ -43,24 +49,183 @@ PopupBase {
       close();
       return;
     }
-    search.text = "";
+    Wallpapers.resetFilters();
     Wallpapers.refresh();
+    hoverEntry = null;
+    sel = 0;
     if (target !== "" && Quickshell.screens.every(sc => sc.name !== target))
       target = "";
-    sel = Math.max(0, results.findIndex(it => shown.indexOf(it.path) >= 0));
     open = true;
-    // o modelo so enche com a janela visivel: rola ate o atual no proximo ciclo
-    Qt.callLater(() => grid.positionViewAtIndex(root.sel, GridView.Contain));
+    selectShown();
+    Qt.callLater(() => {
+      search.forceActiveFocus();
+      revealSelection(false);
+    });
   }
-  function apply(it) {
-    close();
-    Wallpapers.apply(it, target);
+  function reopen() {
+    open = true;
+    Qt.callLater(() => search.forceActiveFocus());
+  }
+  function selectShown() {
+    const i = entries.findIndex(e => e.t === "file" && shown.indexOf(e.item.path) >= 0);
+    // so pre-seleciona se cair na primeira tela: rolar ate um arquivo la embaixo
+    // abriria o seletor no meio, escondendo as pastas da raiz
+    if (i >= 0 && i < cols * 3)
+      sel = i;
+  }
+  function activateEntry(entry) {
+    if (!entry)
+      return;
+    if (entry.t === "back") {
+      goUp();
+    } else if (entry.t === "folder") {
+      Wallpapers.enter(entry.rel);
+      resetView();
+    } else if (entry.t === "file") {
+      close();
+      Wallpapers.apply(entry.item, target);
+    }
+  }
+  function activateAt(i) {
+    if (i >= 0 && i < entries.length)
+      activateEntry(entries[i]);
+  }
+  function showProps(entry) {
+    if (!entry || entry.t !== "file")
+      return;
+    const i = entries.indexOf(entry);
+    if (i >= 0)
+      sel = i;
+    hoverEntry = entry;
+    props.open(entry.item);
+  }
+  function showPropsAt(i) {
+    if (i >= 0 && i < entries.length)
+      showProps(entries[i]);
+  }
+  function goUp() {
+    if (Wallpapers.cwd === "")
+      return;
+    Wallpapers.up();
+    resetView();
+  }
+  function setMode(m) {
+    Wallpapers.setMode(m);
+    resetView();
+  }
+  // volta a grade para o inicio (entrar/sair, modo, filtros e busca)
+  function resetView() {
+    sel = 0;
+    hoverEntry = null;
+    Qt.callLater(() => {
+      grid.positionViewAtBeginning();
+      alignGrid();
+    });
   }
   function move(d) {
-    if (results.length === 0)
+    if (entries.length === 0)
       return;
-    sel = Math.max(0, Math.min(results.length - 1, sel + d));
-    grid.positionViewAtIndex(sel, GridView.Contain);
+    sel = Math.max(0, Math.min(entries.length - 1, sel + d));
+  }
+  function onHover(entry) {
+    hoverEntry = entry;
+  }
+  function infoText() {
+    const e = hoverEntry !== null ? hoverEntry : (sel < entries.length ? entries[sel] : null);
+    if (!e)
+      return "";
+    if (e.t === "back")
+      return "Voltar";
+    if (e.t === "folder")
+      return e.name + "  —  " + e.count + (e.count === 1 ? " item" : " itens");
+    const it = e.item;
+    const base = it.rel.slice(it.rel.lastIndexOf("/") + 1);
+    let text = base + "  ·  " + (it.w && it.h ? it.w + "×" + it.h : "—") + "  ·  " + Wallpapers.bytesText(it.bytes);
+    if (it.video && it.duration !== null)
+      text += "  ·  " + Wallpapers.durationText(it.duration);
+    return text;
+  }
+  function chooseFolder() {
+    if (folderProc.running)
+      return;
+    close();
+    folderTimer.restart();
+  }
+
+  onEntriesChanged: {
+    hoverEntry = null;
+    if (sel >= entries.length)
+      sel = Math.max(0, entries.length - 1);
+  }
+  // filtros sao da sessao de navegacao: nao podem restringir a troca automatica
+  // depois que o seletor fecha. Connections (e nao onOpenChanged) para nao
+  // substituir o handler do PopupBase que arma o focus grab.
+  Connections {
+    target: root
+    function onOpenChanged() {
+      if (!root.open)
+        Wallpapers.resetFilters();
+    }
+  }
+  onSelChanged: {
+    if (open)
+      revealSelection(false);
+  }
+  // rola até a selecao e alinha a grade em linhas inteiras (sem linha cortada no topo)
+  function revealSelection(atTop) {
+    if (!grid)
+      return;
+    Qt.callLater(() => {
+      if (atTop)
+        grid.positionViewAtIndex(root.sel, GridView.Beginning);
+      else
+        grid.positionViewAtIndex(root.sel, GridView.Contain);
+      alignGrid();
+    });
+  }
+  function alignGrid() {
+    if (!grid || grid.cellHeight <= 0)
+      return;
+    const h = grid.cellHeight;
+    const rows = Math.max(1, Math.round(grid.height / h));
+    let top = Math.floor(grid.contentY / h);
+    const row = Math.floor(root.sel / root.cols);
+    if (row < top)
+      top = row;
+    else if (row >= top + rows)
+      top = row - rows + 1;
+    grid.contentY = Math.max(0, top * h);
+  }
+  Connections {
+    target: Wallpapers
+    function onScanningChanged() {
+      if (!Wallpapers.scanning && root.open)
+        root.selectShown();
+    }
+  }
+
+  Timer {
+    id: folderTimer
+    interval: 150
+    onTriggered: folderProc.running = true
+  }
+  Process {
+    id: folderProc
+    command: ["sh", "-c", 'command -v kdialog >/dev/null || exit 127; exec kdialog --title "$1" --getexistingdirectory "$2"',
+      "kdialog", "Escolher pasta de wallpapers", Wallpapers.rootDir]
+    stdout: StdioCollector {
+      id: folderOut
+    }
+    onExited: code => {
+      if (code === 0) {
+        const path = folderOut.text.trim();
+        if (path !== "")
+          Wallpapers.setRoot(path);
+      } else if (code === 127) {
+        Wallpapers.error = "kdialog não encontrado. Instale-o para escolher outra pasta.";
+      }
+      root.reopen();
+    }
   }
 
   RowLayout {
@@ -68,336 +233,344 @@ PopupBase {
     spacing: Theme.space.xl
 
     ColumnLayout {
+      id: mainCol
       Layout.fillWidth: true
       Layout.alignment: Qt.AlignTop
       spacing: 10
 
-        // cabecalho: titulo + quantidade + busca
-        RowLayout {
-          Layout.fillWidth: true
-          spacing: 10
-          Glyph {
-            font.pixelSize: Theme.icon.m
-            text: Icons.image
-          }
-          UiText {
-            font.pixelSize: Theme.type.body_l
-            font.weight: Font.Bold
-            text: "Wallpapers"
-          }
-          UiText {
-            color: Theme.fgSurfaceVariant
-            font.pixelSize: Theme.type.body_m
-            text: Wallpapers.items.length > 0 ? String(Wallpapers.items.length) : ""
-          }
-          Item {
-            Layout.fillWidth: true
-          }
-          Rectangle {
-            Layout.preferredWidth: 240
-            Layout.preferredHeight: 32
-            radius: height / 2
-            color: Theme.surfaceContainer
-            border.width: 1
-            border.color: search.activeFocus ? Theme.primary : Theme.surfaceContainerHighest
-            Glyph {
-              anchors.left: parent.left
-              anchors.leftMargin: 12
-              anchors.verticalCenter: parent.verticalCenter
-              font.pixelSize: Theme.icon.s
-              text: Icons.search
-            }
-            TextInput {
-              id: search
-              anchors.fill: parent
-              anchors.leftMargin: 34
-              anchors.rightMargin: 12
-              verticalAlignment: TextInput.AlignVCenter
-              color: Theme.fgSurface
-              font.family: Theme.uiFont
-              font.pixelSize: Theme.type.body_m
-              focus: root.open
-              onTextChanged: root.sel = 0
-              Keys.onEscapePressed: root.close()
-              Keys.onPressed: event => {
-                if (event.key === Qt.Key_Left)
-                  root.move(-1);
-                else if (event.key === Qt.Key_Right)
-                  root.move(1);
-                else if (event.key === Qt.Key_Up)
-                  root.move(-root.cols);
-                else if (event.key === Qt.Key_Down)
-                  root.move(root.cols);
-                else if (event.key === Qt.Key_Enter || event.key === Qt.Key_Return) {
-                  if (root.results.length > 0)
-                    root.apply(root.results[Math.min(root.sel, root.results.length - 1)]);
-                } else
-                  return;
-                event.accepted = true;
-              }
-              UiText {
-                anchors.fill: parent
-                visible: search.text === ""
-                verticalAlignment: Text.AlignVCenter
-                color: Theme.outline
-                font.pixelSize: Theme.type.body_m
-                text: "Buscar"
-              }
-            }
-          }
+      // ---- cabecalho: titulo, contagem e busca ----
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: 10
+        Glyph {
+          font.pixelSize: Theme.icon.m
+          text: Icons.image
         }
-
-        // grade (3 linhas visiveis) + scrollbar fina
+        UiText {
+          font.pixelSize: Theme.type.body_l
+          font.weight: Font.Bold
+          text: "Wallpapers"
+        }
+        UiText {
+          color: Theme.fgSurfaceVariant
+          font.pixelSize: Theme.type.body_m
+          text: Wallpapers.scanning ? "Varrendo…" : (Wallpapers.total > 0 ? Wallpapers.filtered.length + " de " + Wallpapers.total : "")
+        }
         Item {
           Layout.fillWidth: true
-          Layout.preferredHeight: grid.cellHeight * 3
-
-          GridView {
-            id: grid
+        }
+        Rectangle {
+          Layout.preferredWidth: 240
+          Layout.preferredHeight: 32
+          radius: height / 2
+          color: Theme.surfaceContainer
+          border.width: 1
+          border.color: search.activeFocus ? Theme.primary : Theme.surfaceContainerHighest
+          Glyph {
+            anchors.left: parent.left
+            anchors.leftMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            font.pixelSize: Theme.icon.s
+            text: Icons.search
+          }
+          TextInput {
+            id: search
             anchors.fill: parent
-            clip: true
-            cellWidth: width / root.cols
-            cellHeight: Math.round(cellWidth * 0.6)
-            boundsBehavior: Flickable.StopAtBounds
-            // fechado (fim da animacao de saida), os delegates saem
-            model: ScriptModel {
-              values: root.visible ? root.results : []
+            anchors.leftMargin: 34
+            anchors.rightMargin: 12
+            verticalAlignment: TextInput.AlignVCenter
+            color: Theme.fgSurface
+            font.family: Theme.uiFont
+            font.pixelSize: Theme.type.body_m
+            focus: root.open
+            text: Wallpapers.query
+            onTextChanged: {
+              if (Wallpapers.query !== text)
+                Wallpapers.query = text;
+              root.resetView();
             }
-            delegate: Item {
-              id: cell
-              required property var modelData
-              required property int index
-              readonly property bool selected: root.sel === index
-              readonly property bool isCurrent: root.shown.indexOf(modelData.path) >= 0
-
-              width: GridView.view.cellWidth
-              height: GridView.view.cellHeight
-
-              Rectangle {
-                anchors.fill: parent
-                anchors.margins: 4
-                radius: Theme.shape.md
-                color: Theme.surfaceContainer
-                border.width: 2
-                border.color: cell.selected ? Theme.primary : (cellArea.containsMouse ? Theme.surfaceContainerHighest : "transparent")
-
-                ClippingRectangle {
-                  anchors.fill: parent
-                  anchors.margins: 3
-                  radius: Theme.shape.sm
-                  color: "transparent"
-                  Image {
-                    anchors.fill: parent
-                    source: cell.modelData.thumb
-                    fillMode: Image.PreserveAspectCrop
-                    asynchronous: true
-                    sourceSize.width: 320
-                    sourceSize.height: 180
-                  }
-                  // nome: so na selecionada / com o mouse
-                  Rectangle {
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 22
-                    visible: cell.selected || cellArea.containsMouse
-                    color: Theme.surface
-                    opacity: 0.85
-                    UiText {
-                      anchors.fill: parent
-                      anchors.leftMargin: 8
-                      anchors.rightMargin: 8
-                      verticalAlignment: Text.AlignVCenter
-                      font.pixelSize: Theme.type.label_s
-                      elide: Text.ElideMiddle
-                      textFormat: Text.PlainText
-                      text: cell.modelData.name
-                    }
-                  }
-                }
-                // video (gslapper/mpvpaper)
-                Rectangle {
-                  anchors.top: parent.top
-                  anchors.left: parent.left
-                  anchors.margins: 8
-                  width: 22
-                  height: 20
-                  radius: height / 2
-                  visible: cell.modelData.video
-                  color: Theme.surface
-                  opacity: 0.85
-                  Glyph {
-                    anchors.centerIn: parent
-                    font.pixelSize: Theme.icon.xs
-                    text: Icons.play
-                  }
-                }
-                // o que esta aplicado
-                Rectangle {
-                  anchors.top: parent.top
-                  anchors.right: parent.right
-                  anchors.margins: 8
-                  width: 20
-                  height: 20
-                  radius: height / 2
-                  visible: cell.isCurrent
-                  color: Theme.primary
-                  Glyph {
-                    anchors.centerIn: parent
-                    color: Theme.fgPrimary
-                    font.pixelSize: Theme.icon.xs
-                    text: Icons.check
-                  }
-                }
+            Keys.onEscapePressed: root.close()
+            Keys.onPressed: event => {
+              if (event.key === Qt.Key_Left) {
+                root.move(-1);
+              } else if (event.key === Qt.Key_Right) {
+                root.move(1);
+              } else if (event.key === Qt.Key_Up) {
+                root.move(-root.cols);
+              } else if (event.key === Qt.Key_Down) {
+                root.move(root.cols);
+              } else if (event.key === Qt.Key_Backspace && search.text === "") {
+                root.goUp();
+              } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (event.modifiers & Qt.AltModifier)
+                  root.showPropsAt(root.sel);
+                else
+                  root.activateAt(root.sel);
+              } else {
+                return;
               }
-              MouseArea {
-                id: cellArea
-                anchors.fill: parent
-                hoverEnabled: true
-                cursorShape: Qt.PointingHandCursor
-                onEntered: root.sel = cell.index
-                onClicked: root.apply(cell.modelData)
-              }
+              event.accepted = true;
+            }
+            UiText {
+              anchors.fill: parent
+              visible: search.text === ""
+              verticalAlignment: Text.AlignVCenter
+              color: Theme.outline
+              font.pixelSize: Theme.type.body_m
+              text: Wallpapers.dirMode === "all" ? "Buscar em tudo" : "Buscar nesta pasta"
             }
           }
+        }
+      }
 
-          Item {
-            visible: grid.contentHeight > grid.height
+      // ---- caminho, escolher pasta, atualizar, modo, sidebar ----
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: Theme.space.xs
+        Glyph {
+          font.pixelSize: Theme.icon.s
+          text: Icons.folder
+        }
+        UiText {
+          Layout.fillWidth: true
+          color: Theme.fgSurfaceVariant
+          font.pixelSize: Theme.type.label_m
+          elide: Text.ElideMiddle
+          textFormat: Text.PlainText
+          text: root.fullPath
+        }
+        Item {
+          width: 26
+          height: 26
+          Rectangle {
+            anchors.fill: parent
+            radius: Theme.shape.xs
+            color: "transparent"
+            StateLayer { hovered: pathCopyArea.containsMouse; pressed: pathCopyArea.pressed }
+            Glyph {
+              anchors.centerIn: parent
+              font.pixelSize: Theme.icon.xs
+              text: Icons.copy
+            }
+            MouseArea {
+              id: pathCopyArea
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: Qt.PointingHandCursor
+              onClicked: Quickshell.execDetached(["wl-copy", "--", root.fullPath])
+            }
+          }
+        }
+        ToolButton {
+          glyph: Icons.folder
+          label: "Escolher pasta"
+          onFired: root.chooseFolder()
+        }
+        ToolButton {
+          glyph: Icons.refresh
+          active: Wallpapers.scanning
+          onFired: Wallpapers.refresh()
+        }
+        Chip {
+          label: "Pastas"
+          on: Wallpapers.dirMode === "folders"
+          onPicked: root.setMode("folders")
+        }
+        Chip {
+          label: "Tudo"
+          on: Wallpapers.dirMode === "all"
+          onPicked: root.setMode("all")
+        }
+        Item {
+          width: 30
+          height: 28
+          ToolButton {
+            anchors.fill: parent
+            glyph: ShellState.wallSidebar ? Icons.chevronRight : Icons.chevronLeft
+            onFired: ShellState.wallSidebar = !ShellState.wallSidebar
+          }
+          Rectangle {
+            width: 5
+            height: 5
+            radius: 2.5
+            color: Theme.primary
+            visible: !ShellState.wallSidebar && Wallpapers.filterActive
             anchors.top: parent.top
             anchors.right: parent.right
-            anchors.rightMargin: -8
-            width: 4
-            height: parent.height
-            Rectangle {
-              anchors.fill: parent
-              radius: height / 2
-              color: Theme.surfaceContainer
-            }
-            Rectangle {
-              width: parent.width
-              y: grid.visibleArea.yPosition * parent.height
-              height: Math.max(24, grid.visibleArea.heightRatio * parent.height)
-              radius: height / 2
-              color: Theme.surfaceContainerHighest
-            }
+            anchors.margins: 4
           }
+        }
+      }
 
-          UiText {
-            anchors.centerIn: parent
-            visible: root.results.length === 0
-            color: Theme.outline
-            textFormat: Text.PlainText
-            text: Wallpapers.loading && Wallpapers.items.length === 0 ? "Gerando miniaturas…" : (search.text !== "" ? "Nada encontrado" : "Nenhuma imagem em " + Config.wallpaperDir)
+      UiText {
+        Layout.fillWidth: true
+        visible: Wallpapers.error !== ""
+        color: Theme.error
+        font.pixelSize: Theme.type.label_m
+        elide: Text.ElideRight
+        textFormat: Text.PlainText
+        text: Wallpapers.error
+      }
+
+      // ---- grade (3 linhas visiveis) + scrollbar fina ----
+      Item {
+        Layout.fillWidth: true
+        Layout.preferredHeight: grid.cellHeight * 3
+
+        GridView {
+          id: grid
+          anchors.fill: parent
+          clip: true
+          cellWidth: width / root.cols
+          cellHeight: Math.round(cellWidth * 0.6)
+          boundsBehavior: Flickable.StopAtBounds
+          model: ScriptModel {
+            values: root.visible ? root.entries.map((_, i) => i) : []
+          }
+          delegate: WallpaperCell {
+            required property int index
+            width: GridView.view.cellWidth
+            height: GridView.view.cellHeight
+            entry: index < root.entries.length ? root.entries[index] : null
+            visible: entry !== null && entry !== undefined
+            selected: root.sel === index
+            isCurrent: entry !== null && entry !== undefined && entry.t === "file" && root.shown.indexOf(entry.item.path) >= 0
+            showDir: Wallpapers.dirMode === "all" && entry !== null && entry !== undefined && entry.t === "file"
+            onActivated: entry => root.activateEntry(entry)
+            onShowProperties: entry => root.showProps(entry)
+            onHoverChanged: entry => root.onHover(entry)
           }
         }
 
+        Item {
+          visible: grid.contentHeight > grid.height
+          anchors.top: parent.top
+          anchors.right: parent.right
+          anchors.rightMargin: -8
+          width: 4
+          height: parent.height
+          Rectangle {
+            anchors.fill: parent
+            radius: height / 2
+            color: Theme.surfaceContainer
+          }
+          Rectangle {
+            width: parent.width
+            y: grid.visibleArea.yPosition * parent.height
+            height: Math.max(24, grid.visibleArea.heightRatio * parent.height)
+            radius: height / 2
+            color: Theme.surfaceContainerHighest
+          }
+        }
+
+        ColumnLayout {
+          anchors.centerIn: parent
+          width: Math.min(parent.width - 40, 420)
+          spacing: Theme.space.sm
+          visible: root.entries.length === 0 || Wallpapers.filtered.length === 0
+          UiText {
+            Layout.fillWidth: true
+            horizontalAlignment: Text.AlignHCenter
+            color: Wallpapers.error !== "" ? Theme.error : Theme.outline
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: Wallpapers.error !== "" ? Wallpapers.error
+              : Wallpapers.scanning ? "Varrendo a pasta…"
+              : Wallpapers.filterActive ? "Nada encontrado com esses filtros."
+              : "Nenhuma mídia nesta pasta."
+          }
+          Chip {
+            Layout.alignment: Qt.AlignHCenter
+            visible: Wallpapers.filterActive && !Wallpapers.scanning
+            label: "Limpar filtros"
+            onPicked: {
+              Wallpapers.resetFilters();
+              root.resetView();
+              search.forceActiveFocus();
+            }
+          }
+        }
+      }
+
+      // ---- rodape: atalhos + faixa de info do item ----
+      RowLayout {
+        Layout.fillWidth: true
+        spacing: Theme.space.md
         UiText {
-          Layout.fillWidth: true
           color: Theme.outline
           font.pixelSize: Theme.type.label_m
           font.weight: Font.Medium
-          text: "← → ↑ ↓  navegar     Enter  aplicar     Esc  sair"
+          text: "←↑↓→ navegar   Enter abrir   Alt+Enter info   Esc sair"
         }
+        UiText {
+          Layout.fillWidth: true
+          horizontalAlignment: Text.AlignRight
+          color: Theme.fgSurfaceVariant
+          font.pixelSize: Theme.type.label_m
+          elide: Text.ElideMiddle
+          textFormat: Text.PlainText
+          text: root.infoText()
+        }
+      }
     }
 
-    // ---- opcoes ----
-    ColumnLayout {
-      Layout.preferredWidth: 340
-      Layout.maximumWidth: 340
+    // ---- opcoes (colapsavel) ----
+    WallpaperSidebar {
+      id: sidebar
+      popup: root
+      visible: root.sideW > 0
+      clip: true
+      Layout.preferredWidth: root.sideW
+      Layout.maximumWidth: root.sideW
+      Layout.preferredHeight: mainCol.implicitHeight
+      Layout.maximumHeight: mainCol.implicitHeight
       Layout.alignment: Qt.AlignTop
-      spacing: Theme.space.xs
+    }
+  }
 
-      UiText {
-        color: Theme.fgSurfaceVariant
-        font.pixelSize: Theme.type.label_m
-        font.weight: Font.Bold
-        text: "Opções"
-      }
-      OptionRow {
-        visible: Quickshell.screens.length > 1
-        title: "Tela"
-        titleWidth: 84
-        labels: ["Todas"].concat(Quickshell.screens.map(sc => sc.name))
-        current: root.target === "" ? 0 : 1 + Quickshell.screens.findIndex(sc => sc.name === root.target)
-        onPicked: i => {
-          root.target = i === 0 ? "" : Quickshell.screens[i - 1].name;
-          root.sel = Math.max(0, root.results.findIndex(it => root.shown.indexOf(it.path) >= 0));
-        }
-      }
-      OptionRow {
-        title: "Ajuste"
-        titleWidth: 84
-        labels: root.fits.map(f => f.l)
-        current: root.fits.findIndex(f => f.v === ShellState.wallResize)
-        onPicked: i => ShellState.wallResize = root.fits[i].v
-      }
-      OptionRow {
-        title: "Transição"
-        titleWidth: 84
-        labels: root.transitions.map(t => t.l)
-        current: root.transitions.findIndex(t => t.v === ShellState.wallTransition)
-        onPicked: i => ShellState.wallTransition = root.transitions[i].v
-      }
-      OptionRow {
-        visible: ShellState.wallTransition !== "none"
-        title: "Duração"
-        titleWidth: 84
-        labels: root.durations.map(d => String(d).replace(".", ",") + " s")
-        current: root.durations.indexOf(ShellState.wallDuration)
-        onPicked: i => ShellState.wallDuration = root.durations[i]
-      }
-      OptionRow {
-        title: "Trocar sozinho"
-        titleWidth: 84
-        labels: root.slides.map(m => m === 0 ? "Não" : m + " min")
-        current: root.slides.indexOf(ShellState.wallSlideshow)
-        onPicked: i => ShellState.wallSlideshow = root.slides[i]
-      }
-      UiText {
-        Layout.fillWidth: true
-        Layout.leftMargin: Theme.space.xs
-        visible: ShellState.wallSlideshow > 0
-        wrapMode: Text.Wrap
-        color: Theme.fgSurfaceVariant
-        font.pixelSize: Theme.type.label_m
-        text: Wallpapers.video !== "" ? "Parada enquanto toca vídeo" : "Imagem aleatória em cada tela"
-      }
-      MenuRow {
-        popup: root
-        icon: Icons.shuffle
-        label: root.target === "" ? "Aleatório agora" : "Aleatório agora em " + root.target
-        onFired: Wallpapers.random(root.target)
-      }
+  overlay: WallpaperProperties {
+    id: props
+    onClosed: search.forceActiveFocus()
+  }
 
-      // ---- video tocando (saiu do centro) ----
+  component ToolButton: Rectangle {
+    id: button
+    property string glyph: ""
+    property string label: ""
+    property bool active: false
+    signal fired
+    implicitWidth: buttonRow.implicitWidth + 20
+    implicitHeight: 28
+    radius: height / 2
+    color: button.active ? Theme.primary : Theme.surfaceContainer
+    StateLayer {
+      hovered: buttonArea.containsMouse
+      pressed: buttonArea.pressed
+      tint: button.active ? Theme.fgPrimary : Theme.fgSurface
+    }
+    RowLayout {
+      id: buttonRow
+      anchors.centerIn: parent
+      spacing: 6
+      Glyph {
+        visible: button.glyph !== ""
+        color: button.active ? Theme.fgPrimary : Theme.primary
+        font.pixelSize: Theme.icon.xs
+        text: button.glyph
+      }
       UiText {
-        visible: Wallpapers.video !== ""
-        Layout.topMargin: Theme.space.sm
-        color: Theme.fgSurfaceVariant
+        visible: button.label !== ""
+        color: button.active ? Theme.fgPrimary : Theme.fgSurface
         font.pixelSize: Theme.type.label_m
-        font.weight: Font.Bold
-        text: "Vídeo"
+        text: button.label
       }
-      MenuRow {
-        visible: Wallpapers.video !== ""
-        popup: root
-        keepOpen: true
-        checkable: true
-        checked: Wallpapers.pauseOnBattery
-        icon: Icons.pause
-        label: "Pausar na bateria" + (Wallpapers.paused ? " (pausado agora)" : "")
-        onFired: Wallpapers.togglePauseOnBattery()
-      }
-      MenuRow {
-        visible: Wallpapers.video !== ""
-        popup: root
-        keepOpen: true
-        checkable: true
-        checked: Wallpapers.audio
-        icon: Wallpapers.audio ? Icons.volumeDefault : Icons.volumeMuted
-        label: "Som do vídeo"
-        onFired: Wallpapers.toggleAudio()
-      }
+    }
+    MouseArea {
+      id: buttonArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: button.fired()
     }
   }
 }
