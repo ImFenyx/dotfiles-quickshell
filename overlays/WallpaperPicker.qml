@@ -230,7 +230,7 @@ PopupBase {
 
   RowLayout {
     Layout.fillWidth: true
-    spacing: Theme.space.xl
+    spacing: 0
 
     ColumnLayout {
       id: mainCol
@@ -339,35 +339,18 @@ PopupBase {
           textFormat: Text.PlainText
           text: root.fullPath
         }
-        Item {
-          width: 26
-          height: 26
-          Rectangle {
-            anchors.fill: parent
-            radius: Theme.shape.xs
-            color: "transparent"
-            StateLayer { hovered: pathCopyArea.containsMouse; pressed: pathCopyArea.pressed }
-            Glyph {
-              anchors.centerIn: parent
-              font.pixelSize: Theme.icon.xs
-              text: Icons.copy
-            }
-            MouseArea {
-              id: pathCopyArea
-              anchors.fill: parent
-              hoverEnabled: true
-              cursorShape: Qt.PointingHandCursor
-              onClicked: Quickshell.execDetached(["wl-copy", "--", root.fullPath])
-            }
-          }
+        IconButton {
+          glyph: Icons.copy
+          onFired: Quickshell.execDetached(["wl-copy", "--", root.fullPath])
         }
         ToolButton {
           glyph: Icons.folder
           label: "Escolher pasta"
           onFired: root.chooseFolder()
         }
-        ToolButton {
+        IconButton {
           glyph: Icons.refresh
+          filled: true
           active: Wallpapers.scanning
           onFired: Wallpapers.refresh()
         }
@@ -380,25 +363,6 @@ PopupBase {
           label: "Tudo"
           on: Wallpapers.dirMode === "all"
           onPicked: root.setMode("all")
-        }
-        Item {
-          width: 30
-          height: 28
-          ToolButton {
-            anchors.fill: parent
-            glyph: ShellState.wallSidebar ? Icons.chevronRight : Icons.chevronLeft
-            onFired: ShellState.wallSidebar = !ShellState.wallSidebar
-          }
-          Rectangle {
-            width: 5
-            height: 5
-            radius: 2.5
-            color: Theme.primary
-            visible: !ShellState.wallSidebar && Wallpapers.filterActive
-            anchors.top: parent.top
-            anchors.right: parent.right
-            anchors.margins: 4
-          }
         }
       }
 
@@ -514,6 +478,57 @@ PopupBase {
       }
     }
 
+    // ---- divisoria: handle de colapso da sidebar (fixo, nao some ao fechar) ----
+    Item {
+      id: sideRail
+      Layout.preferredWidth: 32
+      Layout.fillHeight: true
+      Layout.alignment: Qt.AlignTop
+
+      Item {
+        id: sideToggle
+        width: 40
+        height: 40
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+
+        Rectangle {
+          anchors.centerIn: parent
+          width: 22
+          height: 30
+          radius: 11
+          color: Theme.surfaceContainer
+          StateLayer {
+            hovered: sideToggleArea.containsMouse
+            pressed: sideToggleArea.pressed
+            tint: Theme.fgSurface
+          }
+          Glyph {
+            anchors.centerIn: parent
+            font.pixelSize: Theme.icon.xs
+            text: ShellState.wallSidebar ? Icons.chevronRight : Icons.chevronLeft
+          }
+        }
+        Rectangle {
+          width: 5
+          height: 5
+          radius: 2.5
+          color: Theme.primary
+          visible: !ShellState.wallSidebar && Wallpapers.filterActive
+          anchors.top: parent.top
+          anchors.right: parent.right
+          anchors.margins: 3
+        }
+        MouseArea {
+          id: sideToggleArea
+          anchors.fill: parent
+          hoverEnabled: true
+          cursorShape: Qt.PointingHandCursor
+          onClicked: ShellState.wallSidebar = !ShellState.wallSidebar
+        }
+      }
+    }
+
     // ---- opcoes (colapsavel) ----
     WallpaperSidebar {
       id: sidebar
@@ -533,14 +548,50 @@ PopupBase {
     onClosed: search.forceActiveFocus()
   }
 
+  component IconButton: Item {
+    id: iconButton
+    property string glyph: ""
+    property bool active: false
+    property bool filled: false
+    signal fired
+    implicitWidth: 40
+    implicitHeight: 40
+
+    Rectangle {
+      anchors.centerIn: parent
+      width: 32
+      height: 32
+      radius: height / 2
+      color: iconButton.active ? Theme.primary : (iconButton.filled ? Theme.surfaceContainer : "transparent")
+      StateLayer {
+        hovered: iconArea.containsMouse
+        pressed: iconArea.pressed
+        tint: iconButton.active ? Theme.fgPrimary : Theme.fgSurface
+      }
+      Glyph {
+        anchors.centerIn: parent
+        color: iconButton.active ? Theme.fgPrimary : Theme.primary
+        font.pixelSize: Theme.icon.s
+        text: iconButton.glyph
+      }
+    }
+    MouseArea {
+      id: iconArea
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: iconButton.fired()
+    }
+  }
+
   component ToolButton: Rectangle {
     id: button
     property string glyph: ""
     property string label: ""
     property bool active: false
     signal fired
-    implicitWidth: buttonRow.implicitWidth + 20
-    implicitHeight: 28
+    implicitWidth: buttonRow.implicitWidth + 24
+    implicitHeight: 32
     radius: height / 2
     color: button.active ? Theme.primary : Theme.surfaceContainer
     StateLayer {

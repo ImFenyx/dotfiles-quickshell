@@ -55,6 +55,9 @@ FocusScope {
   Rectangle {
     anchors.fill: parent
     color: Qt.alpha(Theme.scrim, 0.55)
+    // o corpo do picker tem cantos inferiores arredondados; o scrim acompanha
+    bottomLeftRadius: Theme.shape.popup
+    bottomRightRadius: Theme.shape.popup
     MouseArea {
       anchors.fill: parent
       onClicked: root.close()

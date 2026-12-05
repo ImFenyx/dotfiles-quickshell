@@ -295,9 +295,12 @@ PanelWindow {
 
       // Camada para modal/overlay acima do conteudo (nao entra no panelHeight).
       // `slot` e ColumnLayout: um filho direto nao consegue anchors.fill; aqui consegue.
+      // Recuada pelas abas (flare): sem isso o scrim do modal vaza para fora do corpo.
       Item {
         id: overlayItem
         anchors.fill: parent
+        anchors.leftMargin: root.flareL
+        anchors.rightMargin: root.flareR
         z: 10
       }
     }
