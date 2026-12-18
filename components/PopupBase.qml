@@ -28,11 +28,18 @@ PanelWindow {
   // da janela, FORA do clip do painel principal, e atras dele (slide "de tras").
   property alias floating: floatHost.data
   property alias floatLayer: floatHost
+  property alias overlay: overlayItem.data
   property alias spacing: slot.spacing
   readonly property real contentImplicitWidth: slot.implicitWidth
   readonly property real panelHeight: slot.implicitHeight + padTop + padBottom
 
   property bool open: false
+  // Tela: quem usa liga `wantScreen` (o monitor focado, o do sino...). Ao abrir ela
+  // fica presa (pinnedScreen): o popup nao pula de monitor com o foco, e da para ter
+  // paineis diferentes abertos em monitores diferentes. Per-screen (barra) usa `screen`.
+  property var wantScreen: null
+  property var pinnedScreen: null
+  screen: pinnedScreen ?? wantScreen
   property bool interactive: true      // false = click-through (OSD)
   property bool backdropFocus: true    // false = quem usa cuida do foco (Launcher, senha)
   property bool fromBottom: false      // true = colado embaixo, abre p/ cima
@@ -101,7 +108,9 @@ PanelWindow {
   // focus grab ganhar a corrida com o 1o commit, e um app do tray pode roubar o
   // teclado ao abrir o menu dele (OnDemand nao bastou). Exclusive enquanto aberto:
   // o popup e modal (backdrop), entao segurar o teclado e o comportamento certo.
-  WlrLayershell.keyboardFocus: (interactive && open) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+  // Com paineis em dois monitores, o teclado fica com o do monitor focado (o do mouse).
+  readonly property bool kbHere: !Hyprland.focusedMonitor || !screen || Hyprland.focusedMonitor.name === screen.name
+  WlrLayershell.keyboardFocus: (interactive && open && kbHere) ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
   exclusionMode: ExclusionMode.Ignore
   mask: (interactive && open) ? fullMask : emptyMask
   color: "transparent"
@@ -125,9 +134,16 @@ PanelWindow {
   onOpenChanged: {
     grabArmed = false;
     navItem = null;
-    if (open)
+    if (open) {
+      if (wantScreen)
+        pinnedScreen = wantScreen;
+      if (interactive)
+        Popups.opened(root);
       grabDelay.restart();
+    }
   }
+  Component.onCompleted: Popups.add(root)
+  Component.onDestruction: Popups.remove(root)
 
   // ---- teclado nos menus ----
   // Setas e Tab andam pelas linhas com `navigable: true`, na ordem da tela (filhos
@@ -185,13 +201,24 @@ PanelWindow {
   Timer {
     id: grabDelay
     interval: 50
-    onTriggered: root.grabArmed = root.open
+    onTriggered: {
+      root.grabArmed = root.open;
+      if (root.grabArmed && root.interactive)
+        Popups.lastArmed = Date.now();
+    }
   }
 
+  // Grab limpo porque o foco foi para outro monitor (mouse, clique, outro painel abrindo
+  // la): continua aberto, cada monitor com o seu painel. No proprio monitor o fundo
+  // (MouseArea abaixo) ja fecha ao clicar fora.
   HyprlandFocusGrab {
     active: root.interactive && root.open && root.grabArmed
     windows: [QsWindow.window]
-    onCleared: root.close()
+    onCleared: {
+      if (Date.now() - Popups.lastArmed < 300 || !root.kbHere)
+        return;
+      root.close();
+    }
   }
 
   MouseArea {
@@ -264,6 +291,17 @@ PanelWindow {
         anchors.leftMargin: root.padX + root.flareL
         anchors.rightMargin: root.padRight + root.flareR
         spacing: 2
+      }
+
+      // Camada para modal/overlay acima do conteudo (nao entra no panelHeight).
+      // `slot` e ColumnLayout: um filho direto nao consegue anchors.fill; aqui consegue.
+      // Recuada pelas abas (flare): sem isso o scrim do modal vaza para fora do corpo.
+      Item {
+        id: overlayItem
+        anchors.fill: parent
+        anchors.leftMargin: root.flareL
+        anchors.rightMargin: root.flareR
+        z: 10
       }
     }
   }

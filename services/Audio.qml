@@ -69,6 +69,33 @@ Singleton {
       own.restart();
     n.audio.volume = v;
   }
+  // teclas de volume e mic (atalhos globais no shell.qml, sem processo por tecla): passo
+  // de 5% em multiplos de 5, desmuta, teto de 150% (o `wpctl -l 1.5` de antes). O OSD da
+  // saida vem do evento do PipeWire; o do mic, de showMic().
+  function stepVolume(n, pct) {
+    if (!n || !n.ready || !n.audio)
+      return;
+    n.audio.muted = false;
+    const v = Math.round((n.audio.volume * 100 + pct) / 5) * 5;
+    setVolume(n, Math.max(0, Math.min(150, v)) / 100);
+  }
+  function stepSink(pct) {
+    stepVolume(sink, pct);
+  }
+  function stepSource(pct) {
+    stepVolume(source, pct);
+    showMic();
+  }
+  function toggleSinkMute() {
+    if (sinkOk)
+      sink.audio.muted = !sink.audio.muted;
+  }
+  function toggleSourceMute() {
+    if (!sourceOk)
+      return;
+    source.audio.muted = !source.audio.muted;
+    showMic();
+  }
   function setSink(n) {
     Pipewire.preferredDefaultAudioSink = n;
   }

@@ -30,7 +30,11 @@ Singleton {
 
   // economia -> equilibrado -> desempenho -> economia
   function cycle() {
-    const next = profile === "power-saver" ? "balanced" : (profile === "balanced" ? "performance" : (profile === "performance" ? "power-saver" : "balanced"));
+    set(profile === "power-saver" ? "balanced" : (profile === "balanced" ? "performance" : (profile === "performance" ? "power-saver" : "balanced")));
+  }
+  function set(next) {
+    if (!installed)
+      return;
     Quickshell.execDetached(["tlpctl", "set", next]);
     profile = next;   // otimista; a releitura confirma (ou volta p/ "tlp-pd parado")
     settle.restart();
