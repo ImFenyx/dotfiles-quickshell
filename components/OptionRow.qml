@@ -37,11 +37,12 @@ Item {
     anchors.rightMargin: Theme.space.xs
     spacing: Theme.space.sm
     UiText {
-      Layout.preferredWidth: 96
+      Layout.preferredWidth: opt.titleWidth
       Layout.alignment: Qt.AlignTop
       Layout.topMargin: 6
       color: Theme.fgSurfaceVariant
       font.pixelSize: Theme.type.label_m
+      elide: Text.ElideRight
       text: opt.title
     }
     Item {

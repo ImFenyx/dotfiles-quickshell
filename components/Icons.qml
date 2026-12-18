@@ -33,6 +33,7 @@ Singleton {
   // centro de notificacoes
   readonly property string bellSlash: "\uf1f6"
   readonly property string close: "\uf00d"
+  readonly property string plus: "\uf067"
   readonly property string trash: "\uf1f8"
   readonly property string play: "\uf04b"
   readonly property string pause: "\uf04c"

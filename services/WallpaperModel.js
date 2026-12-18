@@ -201,7 +201,7 @@ function resolutionOptions(items, selected) {
   return Object.keys(counts).map(key => {
     const parts = key.split("x");
     return { key: key, w: Number(parts[0]), h: Number(parts[1]), count: counts[key] };
-  }).sort((a, b) => a.w - b.w || a.h - b.h);
+  }).sort((a, b) => b.count - a.count || a.w - b.w || a.h - b.h);
 }
 
 function formatBytes(n) {

@@ -239,8 +239,8 @@ test("resolutionOptions: conta o escopo e mantem a selecionada", () => {
   assert.deepEqual(M.resolutionOptions(scope, ["2560x1440"]), [
     { key: "1366x768", w: 1366, h: 768, count: 3 },
     { key: "1920x1080", w: 1920, h: 1080, count: 1 },
-    { key: "2560x1440", w: 2560, h: 1440, count: 0 },
     { key: "3840x2160", w: 3840, h: 2160, count: 1 },
+    { key: "2560x1440", w: 2560, h: 1440, count: 0 },
   ]);
 });
 
