@@ -25,7 +25,7 @@ Singleton {
   readonly property var current: draft[sel] ?? null
   readonly property int activeCount: draft.filter(L.active).length
 
-  readonly property string dir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/eco/"
+  readonly property string dir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/theme/"
 
   onWatchingChanged: {
     if (watching)
