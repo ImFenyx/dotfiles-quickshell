@@ -35,8 +35,8 @@ PanelWindow {
 
   readonly property var monitor: screen ? Hyprland.monitorFor(screen) : null
   readonly property real scaleF: monitor ? monitor.scale : 1
-  readonly property string tmp: Quickshell.env("XDG_RUNTIME_DIR") + "/eco-captura.png"
-  readonly property string outDir: ShellState.captureDir || Quickshell.env("HOME") + "/Imagens/Screenshots"
+  readonly property string tmp: Quickshell.env("XDG_RUNTIME_DIR") + "/qs-captura.png"
+  readonly property string outDir: ShellState.captureDir || Quickshell.env("HYPRSHOT_DIR") || Quickshell.env("HOME") + "/Pictures/Screenshots"
   readonly property string home: Quickshell.env("HOME")
 
   function start(m) {
@@ -88,7 +88,7 @@ PanelWindow {
   function save(cmd) {
     const keep = ShellState.captureSave, copy = ShellState.captureCopy || !keep;
     const dir = outDir.replace(home, "~");
-    const out = keep ? outDir + "/captura_$(date +%F_%H-%M-%S).png" : Quickshell.env("XDG_RUNTIME_DIR") + "/eco-captura-final.png";
+    const out = keep ? outDir + "/captura_$(date +%F_%H-%M-%S).png" : Quickshell.env("XDG_RUNTIME_DIR") + "/qs-captura-final.png";
     const title = copy && keep ? "Captura copiada e salva" : (copy ? "Captura copiada" : "Captura salva");
     const sh = 'out="' + out + '"; mkdir -p "' + outDir + '" && ' + cmd.join(" ") + (copy ? ' && wl-copy -t image/png < "$out"' : "") + ' && notify-send -a Captura -i "$out" "' + title + '" "' + (keep ? "Em " + dir : "Na área de transferência") + '"';
     Quickshell.execDetached(["sh", "-c", sh]);

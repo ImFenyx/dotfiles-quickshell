@@ -5,13 +5,12 @@ import Quickshell
 import Quickshell.Io
 import qs.components
 
-// Estado do eco para o shell (~/.local/state/eco, vigiado): tema ativo (gravado pelo
-// eco-theme), efeitos completos e modo jogo (hypr/modules/profile.lua). Os botoes do
-// centro mudam pelo mesmo caminho dos atalhos: eco-theme e hyprctl eval.
+// Estado do tema e perfil para a shell (~/.local/state/theme, vigiado): tema ativo
+// (gravado pelo theme-set), efeitos completos e modo jogo (hypr/modules/profile.lua).
 Singleton {
   id: root
 
-  readonly property string dir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/eco/"
+  readonly property string dir: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/theme/"
   property string theme: "mocha"        // mocha | latte | wall
   property bool effectsAlways: false
   property bool game: false
@@ -21,7 +20,7 @@ Singleton {
   readonly property var themes: Wallpapers.colorSource !== "" ? ["mocha", "latte", "wall"] : ["mocha", "latte"]
 
   function setTheme(name, dark) {
-    const cmd = [Quickshell.env("HOME") + "/.local/bin/eco-theme", name];
+    const cmd = [Quickshell.env("THEME_SET_CMD") || (Quickshell.env("HOME") + "/.local/bin/theme-set"), name];
     if (name === "wall")
       cmd.push(Wallpapers.colorSource, dark ? "dark" : "light");
     Quickshell.execDetached(cmd);

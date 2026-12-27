@@ -28,7 +28,7 @@ Singleton {
   readonly property int wsIcons: 3                                 // icones de app por workspace na barra (o resto vira +N)
   // seletor de wallpaper (SUPER+CTRL+W): pasta e o comando base de aplicar; transicao,
   // duracao, ajuste e tela vem das opcoes do seletor (ShellState.wall*)
-  readonly property string wallpaperDir: "/mnt/dados/wallpapers"
+  readonly property string wallpaperDir: Quickshell.env("WALLPAPER_DIR") || (Quickshell.env("HOME") + "/Pictures/Wallpapers")
   readonly property var wallpaperApply: ["awww", "img", "--transition-fps", "60"]
   // video: "mpvpaper" (VA-API pelo mpv: ~28% de 1 nucleo medido) ou "gslapper" (sem o
   // gst-plugin-va decodifica na CPU: ~68%)

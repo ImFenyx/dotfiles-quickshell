@@ -4,10 +4,10 @@ import QtQuick
 import Quickshell
 import Quickshell.Io
 
-// Cores e tokens do eco (~/eco/DESIGN.md). Cores = papeis M3 de
-// ~/.local/state/eco/colors.json, gerado pelo `eco-theme` (Catppuccin ou wallpaper);
-// tokens = ~/.config/eco/tokens.json. Os dois sao vigiados: trocar o tema troca a
-// shell ao vivo. Nenhum hex fora daqui (o fallback e o mocha, so ate o primeiro eco-theme).
+// Cores e tokens (~/dotfiles/config/theme). Cores = papeis M3 de
+// ~/.local/state/theme/colors.json, gerado pelo `theme-set` (Catppuccin ou wallpaper);
+// tokens = ~/.config/theme/tokens.json. Os dois sao vigiados: trocar o tema troca a
+// shell ao vivo. Nenhum hex fora daqui (o fallback e o mocha, so ate o primeiro theme-set).
 Singleton {
   id: root
 
@@ -97,7 +97,7 @@ Singleton {
   // ---- arquivos ----
   FileView {
     id: gameFile
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/eco/game"
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/theme/game"
     blockLoading: true
     watchChanges: true
     onFileChanged: reload()
@@ -106,7 +106,7 @@ Singleton {
     printErrors: false
   }
   FileView {
-    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/eco/colors.json"
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/theme/colors.json"
     blockLoading: true
     watchChanges: true
     onFileChanged: reload()
@@ -117,7 +117,7 @@ Singleton {
     }
   }
   FileView {
-    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/eco/tokens.json"
+    path: (Quickshell.env("XDG_CONFIG_HOME") || Quickshell.env("HOME") + "/.config") + "/theme/tokens.json"
     blockLoading: true
     watchChanges: true
     onFileChanged: reload()
